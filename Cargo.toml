@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    # Add crates here as each is scaffolded:
+    # "crates/lapis-hud-ipc",
+    # "crates/lapis-hud-app",
+]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }

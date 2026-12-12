@@ -1,0 +1,18 @@
+# Rust build outputs
+/target/
+**/*.rs.bk
+
+# Packaging outputs
+dist/
+out/
+
+# Local config & IDE
+.env
+.env.*
+.vscode/
+.idea/
+
+# Transient agent workflow state (reset on ship)
+.lapis/plan.json
+.lapis/change.json
+.lapis/audit.json
