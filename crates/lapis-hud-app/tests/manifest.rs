@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-const WINDOWS: &str = "lapis-extension.json";
+const WINDOWS: &str = "packaging/lapis-extension.windows.json";
 const LINUX: &str = "packaging/lapis-extension.linux.json";
 
 fn manifest(path: &str) -> Value {
@@ -55,5 +55,15 @@ fn the_templates_are_unsigned() {
         for member in ["files", "publisherKey", "signature"] {
             assert!(manifest.get(member).is_none(), "{path}: {member}");
         }
+    }
+}
+
+/// The release workflow substitutes `{platform}` into the template path.
+#[test]
+fn the_templates_follow_the_release_naming() {
+    for platform in ["windows", "linux"] {
+        let path = format!("packaging/lapis-extension.{platform}.json");
+        let manifest = manifest(&path);
+        assert_eq!(manifest["platforms"], json!([platform]), "{path}");
     }
 }

@@ -17,7 +17,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install the minimum supported Rust
         run: |
           rustup toolchain install 1.90 --profile minimal --component rustfmt,clippy

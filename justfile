@@ -18,6 +18,47 @@ verify:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
 
+# Stage the release tree for a platform (windows|linux) under target/staging
+[windows]
+stage platform out="":
+    @$a = @('-NoProfile','-ExecutionPolicy','Bypass','-File','packaging/stage.ps1','-Platform','{{platform}}'); \
+    if ('{{out}}' -ne '') { $a += @('-Out','{{out}}') }; \
+    powershell.exe @a; exit $LASTEXITCODE
+
+# Stage the release tree for a platform (windows|linux) under target/staging
+[unix]
+stage platform out="":
+    bash packaging/stage.sh {{platform}} {{out}}
+
+# Stage, pack, and verify dist/lapis-extension-<platform>.zip (needs LAPIS_SIGNING_KEY; LAPIS_EXTPACK or lapis-extpack on PATH)
+[windows]
+package platform:
+    @$tool = $env:LAPIS_EXTPACK; \
+    if (-not $tool) { $c = Get-Command lapis-extpack -ErrorAction SilentlyContinue; if ($c) { $tool = $c.Source } }; \
+    if (-not $tool) { Write-Error "lapis-extpack not found: set LAPIS_EXTPACK or put it on PATH"; exit 1 }; \
+    if (-not $env:LAPIS_SIGNING_KEY) { Write-Error "LAPIS_SIGNING_KEY is not set"; exit 1 }; \
+    just stage {{platform}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    Remove-Item -Force -ErrorAction SilentlyContinue "dist/lapis-extension-{{platform}}.zip"; \
+    & $tool pack --manifest "packaging/lapis-extension.{{platform}}.json" --platform {{platform}} --root "target/staging/{{platform}}" --out dist; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    $v = @('verify','--zip',"dist/lapis-extension-{{platform}}.zip",'--platform','{{platform}}'); \
+    if ($env:LAPIS_PUBLISHER_KEY) { $v += @('--publisher-key',$env:LAPIS_PUBLISHER_KEY) }; \
+    & $tool @v; exit $LASTEXITCODE
+
+# Stage, pack, and verify dist/lapis-extension-<platform>.zip (needs LAPIS_SIGNING_KEY; LAPIS_EXTPACK or lapis-extpack on PATH)
+[unix]
+package platform:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tool="${LAPIS_EXTPACK:-$(command -v lapis-extpack || true)}"
+    [ -n "$tool" ] || { echo "lapis-extpack not found: set LAPIS_EXTPACK or put it on PATH" >&2; exit 1; }
+    [ -n "${LAPIS_SIGNING_KEY:-}" ] || { echo "LAPIS_SIGNING_KEY is not set" >&2; exit 1; }
+    just stage {{platform}}
+    rm -f "dist/lapis-extension-{{platform}}.zip"
+    "$tool" pack --manifest "packaging/lapis-extension.{{platform}}.json" --platform {{platform}} --root "target/staging/{{platform}}" --out dist
+    verify=(verify --zip "dist/lapis-extension-{{platform}}.zip" --platform {{platform}})
+    [ -z "${LAPIS_PUBLISHER_KEY:-}" ] || verify+=(--publisher-key "$LAPIS_PUBLISHER_KEY")
+    "$tool" "${verify[@]}"
+
 # Print a ready-to-paste Worker handoff prompt from .lapis/plan.json
 prompt-worker:
     @if (-not (Test-Path ".lapis/plan.json")) { Write-Error "Missing .lapis/plan.json"; exit 1 }

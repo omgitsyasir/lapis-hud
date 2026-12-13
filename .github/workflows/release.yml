@@ -1,0 +1,80 @@
+# The lapis-core tag v0.1.0-beta.3 must exist before the first release tag is pushed.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)publish
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows, linux]
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RUSTUP_TOOLCHAIN: '1.90'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Check the tag against the manifest version
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9A-Za-z.+-]+$ ]]; then
+            echo "::error::malformed tag"; exit 1
+          fi
+          version="$(jq -r .version "packaging/lapis-extension.$PLATFORM.json")"
+          if [ "${RELEASE_TAG#v}" != "$version" ]; then
+            echo "::error::tag $RELEASE_TAG does not match manifest version $version"; exit 1
+          fi
+      - name: Install Rust 1.90
+        run: rustup toolchain install 1.90 --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: just stage ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: staging-${{ matrix.platform }}
+          path: target/staging/${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+    uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.3
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+      platforms: 'windows linux'
+      manifest: 'packaging/lapis-extension.{platform}.json'
+      artifact: 'staging-{platform}'
+      core-ref: 'v0.1.0-beta.3'
+      # Repo variable; empty means no pin. Set it once the publisher key exists.
+      publisher-key: ${{ vars.LAPIS_PUBLISHER_KEY }}
+    secrets:
+      # The real key lives in this repo's `release` environment secret, which takes
+      # precedence (lapis-core docs/extensions.md, "Release workflow").
+      LAPIS_SIGNING_KEY: ${{ secrets.LAPIS_SIGNING_KEY }}
