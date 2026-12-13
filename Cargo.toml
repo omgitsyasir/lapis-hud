@@ -1,8 +1,8 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
-    # Add crates here as each is scaffolded:
-    # "crates/lapis-hud-ipc",
+    "crates/lapis-hud-ipc",
+    # Add as it is scaffolded:
     # "crates/lapis-hud-app",
 ]
 

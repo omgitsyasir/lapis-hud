@@ -1,0 +1,125 @@
+//! An engine in memory: the client connects over `tokio::io::duplex`.
+
+use std::io;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tokio::io::{duplex, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
+use tokio::sync::mpsc;
+
+use super::{spawn_with, ClientEvent, ClientHandle, ClientOptions};
+use crate::config::{IpcConfig, Token};
+use crate::transport::Connect;
+
+pub(crate) const SECRET: &str = "very-secret-token";
+
+/// What the next connection attempt finds.
+pub(crate) const UP: u8 = 0;
+pub(crate) const DOWN: u8 = 1;
+pub(crate) const HANGING: u8 = 2;
+
+#[derive(Debug)]
+pub(crate) struct Connector {
+    accepted: mpsc::UnboundedSender<DuplexStream>,
+    mode: Arc<AtomicU8>,
+}
+
+impl Connect for Connector {
+    type Stream = DuplexStream;
+
+    async fn connect(&self) -> io::Result<DuplexStream> {
+        match self.mode.load(Ordering::SeqCst) {
+            UP => {
+                let (client, server) = duplex(256 * 1024);
+                let gone = |_| io::ErrorKind::NotFound;
+                self.accepted.send(server).map_err(gone)?;
+                Ok(client)
+            }
+            DOWN => Err(io::ErrorKind::NotFound.into()),
+            _ => std::future::pending().await,
+        }
+    }
+}
+
+pub(crate) struct Engine {
+    accepted: mpsc::UnboundedReceiver<DuplexStream>,
+    pub(crate) mode: Arc<AtomicU8>,
+}
+
+pub(crate) fn token() -> Token {
+    #[cfg(windows)]
+    let endpoint = r"\\.\pipe\lapis-0a";
+    #[cfg(unix)]
+    let endpoint = "/tmp/lapis.sock";
+    IpcConfig::new(endpoint, SECRET).unwrap().token
+}
+
+pub(crate) fn start(
+    mode: u8,
+    options: ClientOptions,
+) -> (Engine, ClientHandle, mpsc::Receiver<ClientEvent>) {
+    let (sender, accepted) = mpsc::unbounded_channel();
+    let mode = Arc::new(AtomicU8::new(mode));
+    let connector = Connector {
+        accepted: sender,
+        mode: Arc::clone(&mode),
+    };
+    let (handle, events) = spawn_with(connector, token(), options);
+    (Engine { accepted, mode }, handle, events)
+}
+
+impl Engine {
+    pub(crate) async fn accept(&mut self) -> Server {
+        Server(BufReader::new(self.accepted.recv().await.unwrap()))
+    }
+
+    /// The next connection, after reading its hello and letting it in.
+    pub(crate) async fn welcome(&mut self) -> Server {
+        let mut server = self.accept().await;
+        server.read_hello().await;
+        server.send(&hello_ok(1)).await;
+        server
+    }
+}
+
+pub(crate) struct Server(BufReader<DuplexStream>);
+
+impl Server {
+    pub(crate) async fn read_hello(&mut self) -> Value {
+        let mut line = String::new();
+        self.0.read_line(&mut line).await.unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    pub(crate) async fn send(&mut self, line: &str) {
+        let line = format!("{line}\n");
+        self.0.get_mut().write_all(line.as_bytes()).await.unwrap();
+    }
+
+    /// Resolves once the client has let go of the connection.
+    pub(crate) async fn closed(mut self) {
+        let mut rest = Vec::new();
+        let _ = self.0.read_to_end(&mut rest).await;
+    }
+}
+
+pub(crate) fn hello_ok(version: u64) -> String {
+    let result = json!({"protocolVersion": version, "gameId": "game-1"});
+    json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string()
+}
+
+pub(crate) fn hello_refused(code: &str) -> String {
+    let error = json!({"code": -32000, "message": code, "data": {"code": code}});
+    json!({"jsonrpc": "2.0", "id": 1, "error": error}).to_string()
+}
+
+pub(crate) fn notification(method: &str, params: Value) -> String {
+    json!({"jsonrpc": "2.0", "method": method, "params": params}).to_string()
+}
+
+pub(crate) fn connected() -> ClientEvent {
+    ClientEvent::Connected {
+        game_id: "game-1".into(),
+    }
+}

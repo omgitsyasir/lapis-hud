@@ -36,3 +36,5 @@ Every non-trivial change follows the Full Track workflow on `dev`:
 
 4. **Ship (human or explicit approval only):**
    - Only when `.lapis/audit.json` has `"verdict": "pass"`, run `just ship-push "<commit message>"` to re-verify, clean `.lapis/` transient files, commit, and push to `dev`.
+   
+ - **Visual consistency with `lapis-launcher`:** Follow the palette, typography, spacing, and card/toast styling extracted from `../lapis-launcher` (see `docs/design-tokens.md`) so toasts and the quick-menu feel native to Lapis.
