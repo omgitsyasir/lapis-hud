@@ -14,15 +14,15 @@ async fn assert_last(events: &mut mpsc::Receiver<ClientEvent>, reason: StopReaso
 }
 
 #[tokio::test(start_paused = true)]
-async fn five_refusals_in_a_row_stop_the_client() {
+async fn three_refusals_in_a_row_stop_the_client() {
     let (mut engine, _handle, mut events) = start(UP, ClientOptions::default());
 
-    for attempt in 0..5 {
+    for attempt in 0..3 {
         let mut server = engine.accept().await;
         server.read_hello().await;
         // Closed without a byte, or refused in words.
-        if attempt == 4 {
-            server.send(&hello_refused("ipc.runOver")).await;
+        if attempt == 2 {
+            server.send(&hello_refused("ipc.unauthorized")).await;
         }
     }
 
@@ -33,8 +33,9 @@ async fn five_refusals_in_a_row_stop_the_client() {
 async fn a_success_forgives_earlier_refusals() {
     let (mut engine, _handle, mut events) = start(UP, ClientOptions::default());
 
-    for _ in 0..2 {
-        for _ in 0..4 {
+    // One short of the limit each time: two before any connection, one after each loss.
+    for refusals in [2, 1, 1] {
+        for _ in 0..refusals {
             engine.accept().await;
         }
         drop(engine.welcome().await);
@@ -150,7 +151,7 @@ async fn the_token_is_in_no_debug_output() {
     server.read_hello().await;
     // An engine that echoes the token must not get it into an event.
     server.send(&hello_refused(SECRET)).await;
-    for _ in 0..4 {
+    for _ in 0..2 {
         engine.accept().await;
     }
 

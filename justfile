@@ -1,6 +1,7 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
 # Run formatting, lints, and tests across the workspace
+[windows]
 verify:
     @if ((Get-ChildItem -Path crates -Filter Cargo.toml -Recurse -ErrorAction SilentlyContinue).Count -gt 0) { \
         cargo fmt --all -- --check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
@@ -9,6 +10,13 @@ verify:
     } else { \
         Write-Host "No workspace crates yet — scaffold check OK."; \
     }
+
+# Run formatting, lints, and tests across the workspace
+[unix]
+verify:
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
 
 # Print a ready-to-paste Worker handoff prompt from .lapis/plan.json
 prompt-worker:

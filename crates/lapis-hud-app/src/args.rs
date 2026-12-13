@@ -1,0 +1,81 @@
+//! The command line. A companion is run without any.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+pub const USAGE: &str =
+    "usage: lapis-hud [--demo | --snapshot <file.png> | --version] [--headless]";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Show what the engine says.
+    Companion,
+    /// Show made-up unlocks, then exit.
+    Demo,
+    /// Draw the made-up unlocks into a PNG.
+    Snapshot(PathBuf),
+    Version,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    pub command: Command,
+    /// Open no window.
+    pub headless: bool,
+}
+
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, &'static str> {
+    let mut args = args.into_iter();
+    let mut command = None;
+    let mut headless = false;
+    while let Some(arg) = args.next() {
+        let next = match arg.to_str() {
+            Some("--headless") => {
+                headless = true;
+                continue;
+            }
+            Some("--demo") => Command::Demo,
+            Some("--snapshot") => Command::Snapshot(args.next().ok_or(USAGE)?.into()),
+            Some("--version") => Command::Version,
+            _ => return Err(USAGE),
+        };
+        if command.replace(next).is_some() {
+            return Err(USAGE);
+        }
+    }
+    Ok(Args {
+        command: command.unwrap_or(Command::Companion),
+        headless,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(args: &[&str]) -> Result<Args, &'static str> {
+        parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn no_arguments_means_companion() {
+        let args = parsed(&[]).unwrap();
+        assert_eq!((args.command, args.headless), (Command::Companion, false));
+    }
+
+    #[test]
+    fn the_modes_are_read() {
+        let args = parsed(&["--headless", "--demo"]).unwrap();
+        assert_eq!((args.command, args.headless), (Command::Demo, true));
+        let snapshot = Command::Snapshot("a.png".into());
+        assert_eq!(parsed(&["--snapshot", "a.png"]).unwrap().command, snapshot);
+        assert_eq!(parsed(&["--version"]).unwrap().command, Command::Version);
+    }
+
+    #[test]
+    fn anything_else_is_refused() {
+        for args in [&["--snapshot"][..], &["--demo", "--version"], &["x"]] {
+            assert_eq!(parsed(args), Err(USAGE), "{args:?}");
+        }
+    }
+}

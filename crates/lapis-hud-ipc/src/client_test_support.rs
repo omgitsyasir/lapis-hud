@@ -74,6 +74,11 @@ impl Engine {
         Server(BufReader::new(self.accepted.recv().await.unwrap()))
     }
 
+    /// Whether the client has let go of the connector without connecting again.
+    pub(crate) async fn no_more(&mut self) -> bool {
+        self.accepted.recv().await.is_none()
+    }
+
     /// The next connection, after reading its hello and letting it in.
     pub(crate) async fn welcome(&mut self) -> Server {
         let mut server = self.accept().await;

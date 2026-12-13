@@ -21,6 +21,8 @@ pub(crate) enum Failure {
     Rejected,
     /// Worth another try however often it happens.
     Transient,
+    /// The engine says the run is over or that it is shutting down.
+    Over,
     /// The engine speaks another version.
     Unsupported,
 }
@@ -77,6 +79,7 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
             Incoming::HelloError { code } => {
                 return Err(match code.as_deref() {
                     Some("ipc.tooManyConnections") => Failure::Transient,
+                    Some("ipc.runOver" | "engine.shuttingDown") => Failure::Over,
                     _ => Failure::Rejected,
                 });
             }

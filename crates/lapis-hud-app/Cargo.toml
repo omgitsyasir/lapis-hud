@@ -1,0 +1,44 @@
+[package]
+name = "lapis-hud-app"
+description = "The Lapis HUD: click-through achievement toasts over a running game."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "lapis-hud"
+path = "src/main.rs"
+
+[dependencies]
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["gif", "ico", "jpeg", "png", "webp"] }
+lapis-hud-ipc = { path = "../lapis-hud-ipc" }
+tiny-skia = "0.11"
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "signal", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+x11rb = { version = "0.13", features = ["randr", "shape"] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread"] }
+
+# Not `workspace = true`: a `forbid` can't be lifted, and the Windows window needs `unsafe`
+# in the one module `present/windows/ffi.rs`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

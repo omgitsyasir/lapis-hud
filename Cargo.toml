@@ -2,8 +2,7 @@
 resolver = "3"
 members = [
     "crates/lapis-hud-ipc",
-    # Add as it is scaffolded:
-    # "crates/lapis-hud-app",
+    "crates/lapis-hud-app",
 ]
 
 [workspace.package]

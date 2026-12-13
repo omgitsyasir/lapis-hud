@@ -57,8 +57,16 @@ async fn a_closed_connection_is_taken_up_again_with_the_same_token() {
     }
 }
 
+/// For tests of an engine that takes its time before the first connection.
+fn patient() -> ClientOptions {
+    ClientOptions {
+        give_up_after: Duration::from_secs(5 * 60),
+        ..ClientOptions::default()
+    }
+}
+
 #[tokio::test(start_paused = true)]
-async fn the_time_to_give_up_starts_again_when_a_connection_is_lost() {
+async fn the_time_to_reconnect_starts_when_a_connection_is_lost() {
     let options = ClientOptions::default();
     let (mut engine, _handle, mut events) = start(UP, options);
     let server = engine.welcome().await;
@@ -69,7 +77,7 @@ async fn the_time_to_give_up_starts_again_when_a_connection_is_lost() {
     engine.mode.store(DOWN, std::sync::atomic::Ordering::SeqCst);
     drop(server);
     assert_eq!(events.recv().await, Some(ClientEvent::Disconnected));
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    tokio::time::sleep(options.reconnect_window / 2).await;
     engine.mode.store(UP, std::sync::atomic::Ordering::SeqCst);
 
     let _server = engine.welcome().await;
@@ -90,7 +98,7 @@ async fn an_over_long_line_ends_the_connection() {
 
 #[tokio::test(start_paused = true)]
 async fn a_run_with_too_many_connections_is_waited_out() {
-    let (mut engine, _handle, mut events) = start(UP, ClientOptions::default());
+    let (mut engine, _handle, mut events) = start(UP, patient());
 
     // More often than a refusal would be borne.
     for _ in 0..8 {
@@ -105,7 +113,7 @@ async fn a_run_with_too_many_connections_is_waited_out() {
 
 #[tokio::test(start_paused = true)]
 async fn a_silent_engine_is_tried_again() {
-    let (mut engine, _handle, mut events) = start(UP, ClientOptions::default());
+    let (mut engine, _handle, mut events) = start(UP, patient());
 
     let mut silent = Vec::new();
     for _ in 0..8 {
@@ -118,7 +126,7 @@ async fn a_silent_engine_is_tried_again() {
 
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_comes_back_is_found() {
-    let (mut engine, _handle, mut events) = start(DOWN, ClientOptions::default());
+    let (mut engine, _handle, mut events) = start(DOWN, patient());
 
     tokio::time::sleep(Duration::from_secs(60)).await;
     engine.mode.store(UP, std::sync::atomic::Ordering::SeqCst);

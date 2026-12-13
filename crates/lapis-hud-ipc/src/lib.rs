@@ -10,6 +10,7 @@ mod client;
 mod config;
 mod frame;
 mod protocol;
+mod reconnect;
 mod session;
 mod state;
 mod transport;

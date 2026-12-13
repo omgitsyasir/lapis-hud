@@ -33,9 +33,9 @@ impl Rarity {
 
 /// An achievement the player has just unlocked.
 ///
-/// Version 1 of the protocol sends `apiName` and `unlockedAt` only. The other members are
-/// read from the params `name`, `description`, `rarity` and `iconPath`, which are
-/// **provisional** until `lapis-core` adds them to the protocol.
+/// Beside `apiName` and `unlockedAt` the engine sends what it has stored about the
+/// achievement as `name`, `description`, `rarity` and `iconPath`. Each is left out when it
+/// isn't known, and is never `null`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AchievementUnlock {
     pub api_name: String,

@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout, Instant};
+use tokio::time::{sleep, timeout, timeout_at, Instant};
 
-use crate::backoff::Backoff;
 use crate::config::{IpcConfig, Token};
 use crate::protocol::{AchievementUnlock, ServerNotification};
+use crate::reconnect::Retry;
 use crate::session::{greet, Failure};
 use crate::transport::{Connect, PlatformConnector};
 
@@ -39,8 +39,11 @@ impl From<ServerNotification> for ClientEvent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopReason {
-    /// The engine keeps refusing the token: the run is over or was never known.
+    /// The engine keeps refusing the token and never accepted it: the run is over or was
+    /// never known.
     Rejected,
+    /// The run is over: the engine said so, or stopped taking the HUD back.
+    RunOver,
     /// No engine for too long.
     Unreachable,
     UnsupportedProtocol,
@@ -50,13 +53,18 @@ pub enum StopReason {
 pub struct ClientOptions {
     /// How long a connection and then the answer to `hello` may each take.
     pub hello_timeout: Duration,
-    /// Refusals in a row before giving up.
+    /// Refusals before giving up, while no connection has been accepted yet.
     pub max_rejections: u32,
-    /// How long to keep trying without a connection before giving up.
+    /// How long to keep trying before giving up, while no connection has been accepted yet.
     pub give_up_after: Duration,
+    /// How long to look for the engine again after a connection ends.
+    pub reconnect_window: Duration,
+    /// Refusals after a connection ends before the run counts as over.
+    pub rejections_after_loss: u32,
     /// Events that may wait to be taken.
     pub event_capacity: usize,
-    /// A connection that lasted this long makes the next retry quick again.
+    /// A connection that lasted this long is retried at once when it ends. Shorter ones are
+    /// spaced out more each time.
     pub stable_after: Duration,
 }
 
@@ -64,8 +72,10 @@ impl Default for ClientOptions {
     fn default() -> Self {
         Self {
             hello_timeout: Duration::from_secs(5),
-            max_rejections: 5,
-            give_up_after: Duration::from_secs(5 * 60),
+            max_rejections: 3,
+            give_up_after: Duration::from_secs(30),
+            reconnect_window: Duration::from_millis(1500),
+            rejections_after_loss: 2,
             event_capacity: 64,
             stable_after: Duration::from_secs(5),
         }
@@ -127,48 +137,45 @@ async fn run<C: Connect>(
     options: ClientOptions,
     events: &mpsc::Sender<ClientEvent>,
 ) {
-    let mut backoff = Backoff::default();
-    let mut rejections = 0;
-    let mut failing_since = Instant::now();
+    let mut retry = Retry::new(options, Instant::now());
     let reason = loop {
-        let greeted = match timeout(options.hello_timeout, connector.connect()).await {
-            Ok(Ok(stream)) => greet(stream, token, options.hello_timeout).await,
-            _ => Err(Failure::Transient),
+        let attempt = async {
+            match timeout(options.hello_timeout, connector.connect()).await {
+                Ok(Ok(stream)) => greet(stream, token, options.hello_timeout).await,
+                _ => Err(Failure::Transient),
+            }
         };
-        match greeted {
+        let greeted = match retry.deadline() {
+            Some(deadline) => timeout_at(deadline, attempt)
+                .await
+                .unwrap_or(Err(Failure::Transient)),
+            None => attempt.await,
+        };
+        let wait = match greeted {
             Ok(session) => {
-                rejections = 0;
                 let connected_at = Instant::now();
                 let game_id = session.game_id.clone();
                 let connected = ClientEvent::Connected { game_id };
                 if events.send(connected).await.is_err() || !session.forward(events).await {
                     return;
                 }
-                if connected_at.elapsed() >= options.stable_after {
-                    backoff.reset();
-                }
+                let lasted = connected_at.elapsed();
                 if events.send(ClientEvent::Disconnected).await.is_err() {
                     return;
                 }
-                failing_since = Instant::now();
+                retry.lost(lasted, Instant::now())
             }
-            Err(failure) => {
-                match failure {
-                    Failure::Rejected => {
-                        rejections += 1;
-                        if rejections >= options.max_rejections {
-                            break StopReason::Rejected;
-                        }
-                    }
-                    Failure::Unsupported => break StopReason::UnsupportedProtocol,
-                    Failure::Transient => {}
-                }
-                if failing_since.elapsed() >= options.give_up_after {
-                    break StopReason::Unreachable;
-                }
-            }
+            Err(failure) => match retry.failed(failure, Instant::now()) {
+                Ok(wait) => wait,
+                Err(reason) => break reason,
+            },
+        };
+        if !wait.is_zero() {
+            sleep(wait).await;
         }
-        sleep(backoff.next_delay()).await;
+        if let Some(reason) = retry.expired(Instant::now()) {
+            break reason;
+        }
     };
     let _ = events.send(ClientEvent::Stopped(reason)).await;
 }
@@ -184,3 +191,7 @@ mod tests;
 #[cfg(test)]
 #[path = "client_stop_tests.rs"]
 mod stop_tests;
+
+#[cfg(test)]
+#[path = "client_shutdown_tests.rs"]
+mod shutdown_tests;

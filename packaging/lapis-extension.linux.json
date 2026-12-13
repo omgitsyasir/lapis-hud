@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "lapis-hud",
+  "version": "0.1.0",
+  "kind": "Companion",
+  "displayName": "Lapis HUD",
+  "provides": ["companion:hud"],
+  "entryPoints": ["bin/lapis-hud"],
+  "platforms": ["linux"]
+}
