@@ -8,7 +8,7 @@ use std::sync::mpsc::channel;
 use lapis_hud_app::app::{App, Exit};
 use lapis_hud_app::args::{self, Command};
 use lapis_hud_app::present::{self, null::NullPresenter, Presenter};
-use lapis_hud_app::{demo, driver, link, log};
+use lapis_hud_app::{demo, driver, link, log, surface};
 use lapis_hud_ipc::{IpcConfig, StopReason};
 
 fn main() -> ExitCode {
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let folder = std::env::var_os("LAPIS_EXTENSION_DATA_DIR").filter(|folder| !folder.is_empty());
+    let folder = std::env::var_os(surface::DATA_DIR_VARIABLE).filter(|folder| !folder.is_empty());
     log::init(folder.map(PathBuf::from).as_deref());
     let run = match args.command {
         Command::Version => {

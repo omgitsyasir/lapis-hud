@@ -13,6 +13,7 @@ mod protocol;
 mod reconnect;
 mod session;
 mod state;
+pub mod surface;
 mod transport;
 
 pub use client::{spawn, ClientEvent, ClientHandle, ClientOptions, StopReason};

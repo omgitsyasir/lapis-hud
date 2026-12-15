@@ -1,0 +1,15 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+description = "Repository tasks for lapis-hud (docs-check)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+lapis-hud-app = { path = "../crates/lapis-hud-app" }
+lapis-hud-ipc = { path = "../crates/lapis-hud-ipc" }
+
+[lints]
+workspace = true

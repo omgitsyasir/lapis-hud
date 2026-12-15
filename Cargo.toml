@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/lapis-hud-ipc",
     "crates/lapis-hud-app",
+    "xtask",
 ]
 
 [workspace.package]

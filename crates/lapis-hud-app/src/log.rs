@@ -5,6 +5,8 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
+use crate::surface::LOG_FILE;
+
 /// A log longer than this is started over.
 const MAX_SIZE: u64 = 256 * 1024;
 
@@ -25,7 +27,7 @@ pub fn init(folder: Option<&Path>) {
 
 fn open(folder: &Path) -> io::Result<File> {
     fs::create_dir_all(folder)?;
-    let path = folder.join("hud.log");
+    let path = folder.join(LOG_FILE);
     if fs::metadata(&path).is_ok_and(|log| log.len() > MAX_SIZE) {
         File::create(&path)?;
     }

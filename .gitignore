@@ -11,6 +11,7 @@ out/
 .env.*
 .vscode/
 .idea/
+.cargo/config.toml
 
 # Transient agent workflow state (reset on ship)
 .lapis/plan.json

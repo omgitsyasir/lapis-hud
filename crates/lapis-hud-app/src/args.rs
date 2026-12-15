@@ -3,6 +3,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::surface::{FLAG_DEMO, FLAG_HEADLESS, FLAG_SNAPSHOT, FLAG_VERSION};
+
 pub const USAGE: &str =
     "usage: lapis-hud [--demo | --snapshot <file.png> | --version] [--headless]";
 
@@ -30,13 +32,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, &'static 
     let mut headless = false;
     while let Some(arg) = args.next() {
         let next = match arg.to_str() {
-            Some("--headless") => {
+            Some(FLAG_HEADLESS) => {
                 headless = true;
                 continue;
             }
-            Some("--demo") => Command::Demo,
-            Some("--snapshot") => Command::Snapshot(args.next().ok_or(USAGE)?.into()),
-            Some("--version") => Command::Version,
+            Some(FLAG_DEMO) => Command::Demo,
+            Some(FLAG_SNAPSHOT) => Command::Snapshot(args.next().ok_or(USAGE)?.into()),
+            Some(FLAG_VERSION) => Command::Version,
             _ => return Err(USAGE),
         };
         if command.replace(next).is_some() {
@@ -70,6 +72,18 @@ mod tests {
         let snapshot = Command::Snapshot("a.png".into());
         assert_eq!(parsed(&["--snapshot", "a.png"]).unwrap().command, snapshot);
         assert_eq!(parsed(&["--version"]).unwrap().command, Command::Version);
+    }
+
+    #[test]
+    fn usage_names_every_flag_and_only_those() {
+        use crate::surface::CLI_FLAGS;
+        for flag in CLI_FLAGS {
+            assert!(USAGE.contains(flag), "{flag} is not in the usage");
+        }
+        let tokens = USAGE.split(|c: char| c.is_whitespace() || "[|]".contains(c));
+        for token in tokens.filter(|token| token.starts_with("--")) {
+            assert!(CLI_FLAGS.contains(&token), "{token} is not a flag");
+        }
     }
 
     #[test]

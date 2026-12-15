@@ -26,3 +26,18 @@ jobs:
         with:
           tool: just
       - run: just verify
+
+  docs-check:
+    # Non-blocking until P2 (lapis-program ROADMAP §3.2).
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the minimum supported Rust
+        run: |
+          rustup toolchain install 1.90 --profile minimal
+          rustup override set 1.90
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: just docs-check

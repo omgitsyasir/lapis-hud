@@ -9,6 +9,7 @@ use tokio::time::timeout;
 use crate::config::Token;
 use crate::frame::read_line;
 use crate::protocol::{decode, encode_hello, Incoming, ServerNotification, PROTOCOL_VERSION};
+use crate::surface::{ERROR_RUN_OVER, ERROR_SHUTTING_DOWN, ERROR_TOO_MANY_CONNECTIONS};
 use crate::ClientEvent;
 
 /// Notifications kept when they arrive ahead of the answer to `hello`.
@@ -78,8 +79,8 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
             }
             Incoming::HelloError { code } => {
                 return Err(match code.as_deref() {
-                    Some("ipc.tooManyConnections") => Failure::Transient,
-                    Some("ipc.runOver" | "engine.shuttingDown") => Failure::Over,
+                    Some(ERROR_TOO_MANY_CONNECTIONS) => Failure::Transient,
+                    Some(ERROR_RUN_OVER | ERROR_SHUTTING_DOWN) => Failure::Over,
                     _ => Failure::Rejected,
                 });
             }

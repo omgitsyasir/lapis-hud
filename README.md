@@ -10,6 +10,12 @@ over the `lapis-rpc` IPC.
 
 Run `just verify` for formatting, clippy and tests.
 
+## Documentation
+
+The reference docs live in [`docs/reference/`](docs/reference/README.md). `just docs-check`
+checks them against the code. Local development against an unreleased `lapis-core` is in
+[`docs/reference/development.md`](docs/reference/development.md).
+
 ## Packaging and releases
 
 The package for platform `P` (`windows` or `linux`) is staged at `target/staging/P`:
@@ -29,7 +35,7 @@ licenses/Inter-OFL.txt
   Keep that key outside this repo. Set `LAPIS_PUBLISHER_KEY` to also pin the publisher on verify.
 - The `package-check` workflow packs and verifies both platforms on every push and pull request
   with an ephemeral key that is never kept. The repo variable `LAPIS_CORE_REF` selects the
-  `lapis-core` ref used to build `lapis-extpack` (default `dev`).
+  `lapis-core` ref used to build `lapis-extpack` (default `v0.1.0-beta.5`, the same tag the release workflow uses).
 
 ### Release flow
 
@@ -39,6 +45,7 @@ licenses/Inter-OFL.txt
    enforces they match).
 3. Push the tag `vX.Y.Z`; it must equal the manifest version. The `release` workflow stages both
    platforms and calls the reusable workflow in `lapis-core`, which publishes a GitHub Release
-   with `lapis-extension-windows.zip`, `lapis-extension-linux.zip` and `SHA256SUMS`.
+   with `lapis-extension-windows.zip`, `lapis-extension-linux.zip` and `SHA256SUMS`. A tag
+   whose version has a `-` (for example `v0.1.0-beta.1`) is published as a prerelease.
 
 See `lapis-core` `docs/extensions.md` and `protocol/v1/lapis-extension-releases.md`.

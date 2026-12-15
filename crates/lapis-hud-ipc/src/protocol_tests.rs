@@ -124,3 +124,28 @@ fn anything_else_is_ignored() {
         assert_eq!(decode(line), Incoming::Ignored, "{shown}");
     }
 }
+
+#[test]
+fn every_consumed_notification_is_decoded() {
+    for name in crate::surface::NOTIFICATIONS_CONSUMED {
+        let line = format!(r#"{{"jsonrpc":"2.0","method":"{name}","params":{{"apiName":"A"}}}}"#);
+        let decoded = decode(line.as_bytes());
+        assert!(
+            matches!(decoded, Incoming::Notification(_)),
+            "{name}: {decoded:?}"
+        );
+    }
+}
+
+#[test]
+fn hello_uses_the_sent_method() {
+    #[cfg(windows)]
+    let endpoint = r"\\.\pipe\lapis-0a";
+    #[cfg(unix)]
+    let endpoint = "/tmp/lapis.sock";
+    let config = IpcConfig::new(endpoint, "0123abcd").unwrap();
+    let line = encode_hello(&config.token);
+    let sent: Value = serde_json::from_slice(line.trim_ascii_end()).unwrap();
+    let method = sent["method"].as_str().unwrap();
+    assert!(crate::surface::METHODS_SENT.contains(&method), "{method}");
+}

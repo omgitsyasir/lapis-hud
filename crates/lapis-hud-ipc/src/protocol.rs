@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use serde_json::{json, Map, Value};
 
 use crate::config::Token;
+use crate::surface::{
+    METHOD_HELLO, NOTIFICATION_ACHIEVEMENT_UNLOCKED, NOTIFICATION_RESUMED, NOTIFICATION_SUSPENDED,
+};
 
 /// The version of the wire format this crate speaks.
 pub const PROTOCOL_VERSION: u64 = 1;
@@ -82,7 +85,7 @@ pub(crate) fn encode_hello(token: &Token) -> Vec<u8> {
     let hello = json!({
         "jsonrpc": "2.0",
         "id": HELLO_ID,
-        "method": "hello",
+        "method": METHOD_HELLO,
         "params": {"token": token.expose(), "protocolVersion": PROTOCOL_VERSION},
     });
     let mut line = hello.to_string().into_bytes();
@@ -127,12 +130,12 @@ fn hello_response(message: &Map<String, Value>) -> Incoming {
 
 fn notification(message: &Map<String, Value>) -> Incoming {
     let told = match message.get("method").and_then(Value::as_str) {
-        Some("achievementUnlocked") => match message.get("params").and_then(unlock) {
+        Some(NOTIFICATION_ACHIEVEMENT_UNLOCKED) => match message.get("params").and_then(unlock) {
             Some(unlock) => ServerNotification::AchievementUnlocked(unlock),
             None => return Incoming::Ignored,
         },
-        Some("suspended") => ServerNotification::Suspended,
-        Some("resumed") => ServerNotification::Resumed,
+        Some(NOTIFICATION_SUSPENDED) => ServerNotification::Suspended,
+        Some(NOTIFICATION_RESUMED) => ServerNotification::Resumed,
         _ => return Incoming::Ignored,
     };
     Incoming::Notification(told)
