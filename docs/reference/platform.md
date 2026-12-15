@@ -7,18 +7,28 @@ The companion rules are the engine's:
 ## Never taking focus
 
 The HUD must never minimize, pause or otherwise disturb a game, so its window never takes
-focus or input:
+focus or input, save while the user has the quick menu open:
 
 - **Windows:** a layered popup with `WS_EX_TRANSPARENT` (clicks pass through) and
   `WS_EX_NOACTIVATE` (never activated), `WM_NCHITTEST` → `HTTRANSPARENT`,
   `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`, and only ever shown with `SW_SHOWNOACTIVATE` /
   `SWP_NOACTIVATE`. See [`WindowsPresenter`](presenters.md#windowspresenter).
 - **X11:** an override-redirect window (the window manager neither manages nor focuses it) with
-  an empty SHAPE input region (clicks pass through) and the notification window type. No grabs.
-  See [`X11Presenter`](presenters.md#x11presenter).
-- No input is captured anywhere in v1. TODO: the interactive quick-menu, which would capture
-  input only while the user has it open and give focus back on dismiss, is not implemented
-  (P7-hud-01).
+  an empty SHAPE input region (clicks pass through) and the notification window type. No grabs
+  but the passive one of the quick-menu hotkey. See [`X11Presenter`](presenters.md#x11presenter).
+- **The quick menu (the only exception):** it opens only when the user presses its hotkey.
+  Input is captured only while it is open. Esc, the hotkey again, switching to another window
+  (Windows), a lost connection or the end of the run close it, and focus goes back to the
+  window that had it. While it is open toasts are not drawn and keep their time. A hotkey
+  another program holds leaves the menu off. See [quick-menu.md](quick-menu.md).
+
+## Quick menu and games
+
+- Like the toasts, the menu does not show over a game in exclusive fullscreen (see the window
+  model below).
+- The hotkey is registered system-wide while the HUD runs, so on Windows (and on X11) the
+  combination is swallowed and never reaches the game or another program. Pick another with
+  [`--menu-hotkey`](configuration.md#--menu-hotkey) or turn the menu off.
 
 ## Window model
 

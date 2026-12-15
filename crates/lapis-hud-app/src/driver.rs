@@ -14,20 +14,32 @@ const BATCH: usize = 64;
 
 /// Runs until the HUD should end. When every sender is gone it shows what is left and
 /// returns [`Exit::Finished`].
+///
+/// The window takes input only once the quick menu is on screen, and gives it back before
+/// anything else is drawn after the menu closes. Every end hides the window, which also
+/// gives input back.
 pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Receiver<Msg>) -> Exit {
     let epoch = Instant::now();
     let mut shown: Option<Frame> = None;
     let mut failure = String::new();
     let mut open = true;
+    let mut interactive = false;
     loop {
         for event in presenter.pump() {
             let msg = match event {
                 PlatformEvent::Lost => return Exit::DisplayLost,
                 PlatformEvent::SessionEnd => Msg::SessionEnd,
+                PlatformEvent::Menu(input) => Msg::Menu(input),
             };
             if let Flow::Exit(exit) = app.handle(msg, epoch.elapsed()) {
                 presenter.hide();
                 return exit;
+            }
+        }
+        if interactive && !app.menu_open() {
+            interactive = false;
+            if let Err(error) = presenter.set_interactive(false) {
+                log::line(&format!("can't close the quick menu cleanly: {error}"));
             }
         }
         app.set_reduced_motion(presenter.surface_info().reduced_motion);
@@ -45,6 +57,17 @@ pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Rece
                     failure = error;
                 }
                 Err(_) => {}
+            }
+        }
+        let menu_shown = shown.as_ref().is_some_and(Frame::has_menu);
+        if !interactive && app.menu_open() && menu_shown {
+            match presenter.set_interactive(true) {
+                Ok(()) => interactive = true,
+                Err(error) => {
+                    // No scrim may stay over a game that still has the input.
+                    log::line(&format!("can't open the quick menu: {error}"));
+                    app.close_menu();
+                }
             }
         }
         if !open {

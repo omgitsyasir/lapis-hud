@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use lapis_hud_ipc::{ClientEvent, HudOptions, HudState, StopReason};
+use lapis_hud_ipc::{ClientEvent, HudOptions, HudState, MenuAnswer, StopReason};
 
+use crate::menu::{MenuController, MenuInput};
 use crate::stage::{Frame, Stage};
 
 /// How often to draw while something moves.
@@ -19,6 +20,10 @@ pub enum Msg {
     Signal,
     /// The user's desktop session is ending.
     SessionEnd,
+    /// The user did something to the quick menu.
+    Menu(MenuInput),
+    /// The engine answered the quick menu.
+    MenuAnswer(MenuAnswer),
 }
 
 /// Why the HUD ends.
@@ -44,13 +49,19 @@ pub enum Flow {
 pub struct App {
     hud: HudState,
     stage: Stage,
+    menu: MenuController,
 }
 
 impl App {
     pub fn new(options: HudOptions) -> Self {
+        Self::with_menu(options, MenuController::default())
+    }
+
+    pub fn with_menu(options: HudOptions, menu: MenuController) -> Self {
         Self {
             hud: HudState::new(options),
             stage: Stage::default(),
+            menu,
         }
     }
 
@@ -60,11 +71,31 @@ impl App {
             Msg::Signal => return Flow::Exit(Exit::Signal),
             Msg::SessionEnd => return Flow::Exit(Exit::SessionEnd),
             Msg::Client(ClientEvent::Stopped(reason)) => return Flow::Exit(Exit::Stopped(reason)),
+            Msg::Menu(input) => {
+                self.menu.input(input, &mut self.hud);
+                return Flow::Continue;
+            }
+            Msg::MenuAnswer(answer) => {
+                self.menu.answer(answer);
+                return Flow::Continue;
+            }
             Msg::Client(event) => event,
         };
+        if matches!(event, ClientEvent::Disconnected) {
+            // The run may be over: the menu should not stay over the game meanwhile.
+            self.menu.close(&mut self.hud);
+        }
         self.hud.apply(event, now);
         self.stage.sync(self.hud.visible(), now);
         Flow::Continue
+    }
+
+    pub fn menu_open(&self) -> bool {
+        self.menu.is_open()
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu.close(&mut self.hud);
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
@@ -74,6 +105,14 @@ impl App {
     /// What to draw at `now`, and how long until it is worth asking again.
     pub fn frame(&mut self, now: Duration) -> (Frame, Duration) {
         self.hud.tick(now);
+        if let Some(view) = self.menu.view(&self.hud, now) {
+            // Toasts are held and not drawn; the stage catches up once the menu closes.
+            let frame = Frame {
+                toasts: Vec::new(),
+                menu: Some(view),
+            };
+            return (frame, IDLE);
+        }
         self.stage.sync(self.hud.visible(), now);
         let frame = self.stage.frame(now);
         let wait = if self.stage.is_animating(now) {
@@ -87,7 +126,10 @@ impl App {
 
     /// Whether there is nothing on screen and nothing waiting.
     pub fn is_idle(&self) -> bool {
-        self.stage.is_empty() && self.hud.visible().len() == 0 && self.hud.pending_len() == 0
+        !self.menu_open()
+            && self.stage.is_empty()
+            && self.hud.visible().len() == 0
+            && self.hud.pending_len() == 0
     }
 }
 

@@ -1,0 +1,191 @@
+//! The window procedure, the quick menu's hotkey, and taking the input while the menu is
+//! open.
+//!
+//! Windows lets a program bring its window to the front only in a few cases. One is that it
+//! received the last input event, which a hotkey registered with `RegisterHotKey` is: the
+//! menu opens in answer to it. Giving the front back to the window that had it is allowed
+//! while our window is the foreground one.
+
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_ESCAPE, VK_RETURN,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DefWindowProcW, GetForegroundWindow, GetWindowLongW, IsWindow, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT, MA_ACTIVATE, MA_NOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE,
+    WM_ACTIVATE, WM_ENDSESSION, WM_HOTKEY, WM_KEYDOWN, WM_MOUSEACTIVATE, WM_NCHITTEST,
+    WM_QUERYENDSESSION,
+};
+
+use super::{failure, Window, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT};
+
+/// The id of the one hotkey, in `WM_HOTKEY`'s `wparam`.
+pub(in crate::present::windows) const HOTKEY_ID: i32 = 1;
+
+/// What the window procedure saw, for the next pump. The session's end stays set.
+static PENDING: AtomicU8 = AtomicU8::new(0);
+const SESSION_END: u8 = 1;
+const TOGGLE: u8 = 2;
+const DISMISS: u8 = 4;
+const ACTIVATE: u8 = 8;
+/// Set only while the quick menu has the input.
+static INTERACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// What the window was told since the last pump.
+#[derive(Debug, Clone, Copy, Default)]
+pub(in crate::present::windows) struct Pumped {
+    pub(in crate::present::windows) session_ending: bool,
+    pub(in crate::present::windows) toggle: bool,
+    pub(in crate::present::windows) dismiss: bool,
+    pub(in crate::present::windows) activate: bool,
+}
+
+/// Takes what the procedure saw since the last call. The session's end stays set.
+pub(super) fn pending() -> Pumped {
+    let bits = PENDING.fetch_and(SESSION_END, Ordering::SeqCst);
+    Pumped {
+        session_ending: bits & SESSION_END != 0,
+        toggle: bits & TOGGLE != 0,
+        dismiss: bits & DISMISS != 0,
+        activate: bits & ACTIVATE != 0,
+    }
+}
+
+fn note(bit: u8) {
+    PENDING.fetch_or(bit, Ordering::SeqCst);
+}
+
+pub(super) unsafe extern "system" fn procedure(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let interactive = INTERACTIVE.load(Ordering::SeqCst);
+    match message {
+        WM_MOUSEACTIVATE if interactive => MA_ACTIVATE as LRESULT,
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_NCHITTEST if interactive => HTCLIENT as LRESULT,
+        WM_NCHITTEST => HTTRANSPARENT as LRESULT,
+        WM_HOTKEY if wparam == HOTKEY_ID as WPARAM => {
+            note(TOGGLE);
+            0
+        }
+        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_ESCAPE) => {
+            note(DISMISS);
+            0
+        }
+        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_RETURN) => {
+            note(ACTIVATE);
+            0
+        }
+        WM_QUERYENDSESSION => 1,
+        WM_ENDSESSION => {
+            if wparam != 0 {
+                note(SESSION_END);
+            }
+            0
+        }
+        _ => {
+            // The user switched to another window while the menu was open.
+            if message == WM_ACTIVATE && interactive && (wparam & 0xffff) as u32 == WA_INACTIVE {
+                note(DISMISS);
+            }
+            // SAFETY: these are the arguments Windows gave this procedure.
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
+    }
+}
+
+/// The styles that make the window click-through and never active.
+const PASSIVE: u32 = WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+
+impl Window {
+    /// Registers the quick-menu hotkey for this window: `modifiers` are `MOD_*` flags and
+    /// `key` a virtual-key code.
+    pub(in crate::present::windows) fn register_hotkey(
+        &mut self,
+        modifiers: u32,
+        key: u32,
+    ) -> Result<(), String> {
+        // SAFETY: the handle is this window's, alive until drop, and the hotkey is
+        // registered on this thread, the window's own.
+        let registered =
+            unsafe { RegisterHotKey(self.handle, HOTKEY_ID, modifiers | MOD_NOREPEAT, key) };
+        if registered == 0 {
+            return Err(failure("can't register the quick-menu hotkey"));
+        }
+        self.hotkey = true;
+        Ok(())
+    }
+
+    pub(super) fn unregister_hotkey(&mut self) {
+        if !std::mem::take(&mut self.hotkey) {
+            return;
+        }
+        // SAFETY: the hotkey was registered for this window on this thread.
+        unsafe {
+            UnregisterHotKey(self.handle, HOTKEY_ID);
+        }
+    }
+
+    /// Makes the window take clicks and keys, and brings it to the front.
+    pub(in crate::present::windows) fn capture(&mut self) -> Result<(), String> {
+        // SAFETY: takes no arguments. The window it names is only kept, to be checked
+        // with IsWindow before it is used.
+        self.previous = unsafe { GetForegroundWindow() };
+        INTERACTIVE.store(true, Ordering::SeqCst);
+        self.set_styles(false);
+        // SAFETY: the handle is this window's, alive until drop. The call may be refused,
+        // which is handled below.
+        let brought = unsafe { SetForegroundWindow(self.handle) };
+        if brought == 0 {
+            self.release();
+            return Err("Windows refused to bring the quick menu forward".into());
+        }
+        Ok(())
+    }
+
+    /// Makes the window click-through and non-activating again and, if it is still in
+    /// front, gives the front back to the window that had it. Does nothing twice.
+    pub(in crate::present::windows) fn release(&mut self) {
+        let was = INTERACTIVE.swap(false, Ordering::SeqCst);
+        let previous = std::mem::replace(&mut self.previous, null_mut());
+        if !was {
+            return;
+        }
+        self.set_styles(true);
+        // SAFETY: `previous` may have been closed meanwhile, so it is checked with
+        // IsWindow first, and SetForegroundWindow fails harmlessly if it is refused or the
+        // window goes in between. Nothing is given back if the user has moved on to
+        // another window.
+        unsafe {
+            let ours = GetForegroundWindow() == self.handle;
+            if ours && !previous.is_null() && IsWindow(previous) != 0 {
+                SetForegroundWindow(previous);
+            }
+        }
+    }
+
+    /// Adds (`passive`) or removes the click-through, non-activating styles.
+    fn set_styles(&mut self, passive: bool) {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE;
+        // SAFETY: the handle is this window's, alive until drop. GWL_EXSTYLE is 32 bits
+        // wide on every Windows, so the 32-bit calls read and write all of it.
+        unsafe {
+            let styles = GetWindowLongW(self.handle, GWL_EXSTYLE) as u32;
+            let styles = if passive {
+                styles | PASSIVE
+            } else {
+                styles & !PASSIVE
+            };
+            SetWindowLongW(self.handle, GWL_EXSTYLE, styles as i32);
+            let after: HWND = null_mut();
+            SetWindowPos(self.handle, after, 0, 0, 0, 0, flags);
+        }
+    }
+}

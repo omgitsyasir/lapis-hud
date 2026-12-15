@@ -75,10 +75,40 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-companion.md#what-it-is-given)).
   Read in `crates/lapis-hud-app/src/main.rs`.
 
+### `LAPIS_HUD_MENU_HOTKEY`
+
+- **Since:** 0.1.0
+- **Params:** A hotkey: modifiers and one key joined by `+`, in any case, such as
+  `Ctrl+Shift+L` (the default), `Alt+F9` or `Ctrl+Alt+M`; or `off` (also `none`). Modifiers
+  are `Ctrl` (`Control`), `Shift`, `Alt` and `Super` (`Win`, `Meta`), each at most once. Keys
+  are `A`–`Z`, `0`–`9`, `F1`–`F24`, `Tab`, `Space`, `` ` `` (`Backquote`), `Insert`,
+  `Delete`, `Home`, `End`, `PageUp`, `PageDown` and `Pause`. A key needs at least one
+  modifier unless it is an F key or `Pause`. Unset means the default.
+- **Result:** The hotkey that opens and closes the [quick menu](quick-menu.md); `off` turns the
+  menu off. It is registered system-wide while the HUD runs (`RegisterHotKey` on Windows, a
+  passive grab on the X root window), so the combination does not reach other programs.
+- **Errors:** None: a value that isn't a hotkey is logged as
+  `ignoring LAPIS_HUD_MENU_HOTKEY: not a hotkey` and the default is used. A hotkey another
+  program holds is logged as `can't register the quick-menu hotkey <keys>: <error>` and the HUD
+  runs without a menu.
+- **Events:** None.
+- **Example:**
+
+  ```text
+  LAPIS_HUD_MENU_HOTKEY=Ctrl+Alt+M
+  LAPIS_HUD_MENU_HOTKEY=off
+  ```
+
+- **Notes:** Added with P7-hud-01 part 1. [`--menu-hotkey`](#--menu-hotkey) wins over it. The
+  engine starts a companion with a cleared environment, so this is for manual runs and testing
+  until per-user configuration comes with extension config (P2-core-03). Read through
+  `surface::MENU_HOTKEY_VARIABLE` in `crates/lapis-hud-app/src/main.rs`; parsed in
+  `crates/lapis-hud-app/src/hotkey.rs`.
+
 ## Command line
 
 ```text
-usage: lapis-hud [--demo | --snapshot <file.png> | --version] [--headless]
+usage: lapis-hud [--demo | --snapshot <file.png> | --version] [--headless] [--menu-hotkey <keys|off>]
 ```
 
 With no arguments the HUD runs as a companion. At most one of `--demo`, `--snapshot` and
@@ -162,6 +192,25 @@ command line is read before the log is set up, so the usage line never goes to `
 
 - **Notes:** For tests and machines without a display. `crates/lapis-hud-app/src/main.rs`
   (`presenter`).
+
+### `--menu-hotkey`
+
+- **Since:** 0.1.0
+- **Params:** `<keys|off>`: a hotkey as for [`LAPIS_HUD_MENU_HOTKEY`](#lapis_hud_menu_hotkey),
+  or `off`; required. May be combined with any mode.
+- **Result:** The quick-menu hotkey for this run, over `LAPIS_HUD_MENU_HOTKEY` and the default
+  `Ctrl+Shift+L`.
+- **Errors:** Exit 2 (usage) with no value, a value that isn't a hotkey, or the flag given
+  twice.
+- **Events:** None of its own; the presenter reports the hotkey as a quick-menu toggle.
+- **Example:**
+
+  ```text
+  $ lapis-hud --demo --menu-hotkey ctrl+alt+m
+  ```
+
+- **Notes:** Added with P7-hud-01 part 1. With `--headless` there is no hotkey to press, so the
+  menu never opens. `crates/lapis-hud-app/src/args.rs`.
 
 ## Files
 

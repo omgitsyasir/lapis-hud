@@ -184,3 +184,38 @@ fn a_limit_of_zero_counts_as_one() {
     assert_eq!(shown(&state), ["a"]);
     assert_eq!((state.pending_len(), state.dropped()), (1, 1));
 }
+
+#[test]
+fn held_toasts_keep_their_time() {
+    let mut state = small();
+    state.apply(unlock("a"), secs(0));
+    state.set_held(true);
+    assert!(state.is_held());
+    assert!(!state.tick(secs(60)));
+    assert_eq!(shown(&state), ["a"]);
+    assert_eq!(state.next_deadline(), None);
+
+    state.set_held(false);
+    assert_eq!(state.next_deadline(), Some(secs(66)));
+    assert!(!state.tick(secs(65)));
+    assert!(state.tick(secs(66)));
+    assert_eq!(shown(&state), [""; 0]);
+}
+
+#[test]
+fn the_session_log_is_fed_by_apply() {
+    let mut state = small();
+    assert_eq!(state.session().started_at(), None);
+    let connected = ClientEvent::Connected {
+        game_id: "game".into(),
+    };
+    state.apply(connected, secs(5));
+    assert_eq!(state.session().started_at(), Some(secs(5)));
+    state.apply(unlock("a"), secs(6));
+    let recent: Vec<_> = state
+        .session()
+        .recent()
+        .map(|a| a.api_name.clone())
+        .collect();
+    assert_eq!(recent, ["a"]);
+}

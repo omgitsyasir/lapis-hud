@@ -1,0 +1,191 @@
+//! The quick menu: a scrim over the whole screen and one modal-style panel in its middle,
+//! as `docs/design-tokens.md` sections 4 and 6 have it.
+
+mod fit;
+mod sections;
+
+use tiny_skia::{FillRule, Pixmap, PixmapPaint, Rect, Transform};
+
+use super::text::{clean, Fonts, Weight};
+use super::{paint, rounded_rect, theme, Area};
+use crate::menu::MenuView;
+use sections::Pen;
+
+/// The picture and where things are in it, in physical pixels.
+pub(super) struct Drawn {
+    pub(super) pixmap: Pixmap,
+    pub(super) panel: Area,
+    /// Only the pixel tests look for these.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) button: Area,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) progress: Option<Area>,
+}
+
+/// The whole screen, `screen` physical pixels, with the menu at `scale`, or with fewer list
+/// rows and then at a smaller scale if it would not fit (see [`fit::fit`]).
+pub(super) fn draw(
+    fonts: &Fonts,
+    view: &MenuView,
+    scale: f32,
+    screen: (u32, u32),
+) -> Option<Drawn> {
+    let (fitted, scale) = fit::fit(fonts, view, scale, screen.1)?;
+    let view = &fitted;
+    let s = |length: f32| length * scale;
+    let (screen_width, screen_height) = (screen.0 as f32, screen.1 as f32);
+    let most = (screen_width - 2.0 * s(theme::EDGE)).max(1.0);
+    let width = s(theme::MENU_WIDTH).min(most).round();
+    let inset = s(theme::BORDER + theme::MENU_PADDING);
+
+    // The content goes on its own picture first, as the panel's height depends on it.
+    let mut content = Pixmap::new(width as u32, screen.1.max(1))?;
+    let mut pen = Pen {
+        fonts,
+        pixmap: &mut content,
+        scale,
+        left: inset,
+        width: width - 2.0 * inset,
+        top: theme::BORDER + theme::MENU_PADDING,
+    };
+    let (button, progress) = contents(&mut pen, view);
+    let height = (s(pen.top) + inset).round().min(screen_height);
+
+    let mut pixmap = Pixmap::new(screen.0, screen.1)?;
+    let identity = Transform::identity();
+    let everything = Rect::from_xywh(0.0, 0.0, screen_width, screen_height)?;
+    let scrim = paint(theme::BG_CANVAS, theme::SCRIM_ALPHA);
+    pixmap.fill_rect(everything, &scrim, identity, None);
+
+    let x = ((screen_width - width) / 2.0).round().max(0.0);
+    let y = ((screen_height - height) / 2.0).round().max(0.0);
+    let border = s(theme::BORDER).round().max(1.0);
+    let radius = s(theme::RADIUS);
+    let mut fill = |(x, y, w, h): (f32, f32, f32, f32), radius, colour| {
+        if let Some(path) = rounded_rect(x, y, w, h, radius) {
+            let tone = paint(colour, 1.0);
+            pixmap.fill_path(&path, &tone, FillRule::Winding, identity, None);
+        }
+    };
+    fill((x, y, width, height), radius, theme::BORDER_SUBTLE);
+    let inner = (
+        x + border,
+        y + border,
+        width - 2.0 * border,
+        height - 2.0 * border,
+    );
+    fill(inner, radius - border, theme::BG_ELEVATED);
+    let (left, top) = (x as i32, y as i32);
+    let plain = PixmapPaint::default();
+    pixmap.draw_pixmap(left, top, content.as_ref(), &plain, identity, None);
+
+    let moved = |area: Area| Area {
+        x: area.x + left,
+        y: area.y + top,
+        ..area
+    };
+    Some(Drawn {
+        pixmap,
+        panel: Area {
+            x: left,
+            y: top,
+            width: width as u32,
+            height: height as u32,
+        },
+        button: moved(button),
+        progress: progress.map(moved),
+    })
+}
+
+/// Everything in the panel, top to bottom. Returns the button and the progress bar.
+fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
+    let menu = &view.menu;
+    sections::heading(pen, "Quick menu");
+    if let Some(title) = &menu.title {
+        sections::small(pen, &clean(title), Weight::Regular, theme::TEXT_MUTED);
+    }
+
+    pen.advance(theme::MENU_SECTION_GAP);
+    section(pen, "Session");
+    let session = menu.session_playtime.map(sections::playtime);
+    let session = session.unwrap_or_else(|| "Not connected".into());
+    sections::label_value_row(pen, "This session", Some(&session));
+    let total = menu.total_playtime.map(sections::playtime);
+    sections::label_value_row(pen, "Total playtime", total.as_deref());
+
+    pen.advance(theme::MENU_SECTION_GAP);
+    section(pen, "Achievements");
+    let progress = match &menu.progress {
+        Some(progress) => {
+            let count = format!("{} / {}", progress.unlocked, progress.total);
+            sections::label_value_row(pen, "Progress", Some(&count));
+            pen.advance(theme::MENU_ROW_GAP / 2.0);
+            let fraction = match progress.total {
+                0 => 0.0,
+                total => progress.unlocked.min(total) as f32 / total as f32,
+            };
+            Some(sections::progress_bar(pen, fraction))
+        }
+        None => {
+            sections::label_value_row(pen, "Progress", None);
+            None
+        }
+    };
+
+    pen.advance(theme::MENU_ROW_GAP);
+    subsection(pen, "Recent unlocks");
+    if menu.recent.is_empty() {
+        let none = "No unlocks yet this session";
+        sections::small(pen, none, Weight::Regular, theme::TEXT_MUTED);
+    }
+    for (index, unlock) in menu.recent.iter().enumerate() {
+        if index > 0 {
+            pen.advance(theme::MENU_ROW_GAP);
+        }
+        sections::unlock_row(pen, unlock);
+    }
+
+    pen.advance(theme::MENU_ROW_GAP);
+    subsection(pen, "In progress");
+    match &menu.in_progress {
+        None => sections::small(pen, "Unavailable", Weight::Regular, theme::TEXT_MUTED),
+        Some(items) if items.is_empty() => {
+            sections::small(
+                pen,
+                "Nothing in progress",
+                Weight::Regular,
+                theme::TEXT_MUTED,
+            );
+        }
+        Some(items) => {
+            for item in items {
+                sections::in_progress_row(pen, item);
+                pen.advance(theme::MENU_ROW_GAP);
+            }
+        }
+    }
+
+    pen.advance(theme::MENU_SECTION_GAP);
+    let button = sections::snapshot_button(pen, menu.snapshot);
+    pen.advance(theme::MENU_SECTION_GAP);
+    let hint = match &view.hotkey {
+        Some(hotkey) => format!("{hotkey} or Esc to close"),
+        None => "Esc to close".into(),
+    };
+    sections::small(pen, &hint, Weight::Regular, theme::TEXT_MUTED);
+    (button, progress)
+}
+
+fn section(pen: &mut Pen, name: &str) {
+    sections::small(pen, name, Weight::SemiBold, theme::TEXT_MUTED);
+    pen.advance(theme::MENU_ROW_GAP / 2.0);
+}
+
+fn subsection(pen: &mut Pen, name: &str) {
+    sections::small(pen, name, Weight::Medium, theme::TEXT_SECONDARY);
+    pen.advance(theme::MENU_ROW_GAP / 2.0);
+}
+
+#[cfg(test)]
+#[path = "menu_tests.rs"]
+mod tests;

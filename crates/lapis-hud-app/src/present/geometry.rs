@@ -36,6 +36,11 @@ pub fn placement(area: Bounds, width: u32, height: u32) -> (i32, i32) {
     (x, y)
 }
 
+/// The size of a picture that covers `monitor`, as the quick menu does. Never zero.
+pub fn screen_size(monitor: Bounds) -> (u32, u32) {
+    (monitor.width.max(1) as u32, monitor.height.max(1) as u32)
+}
+
 /// Premultiplied RGBA as the blue, green, red, alpha both window systems want.
 pub fn bgra(rgba: &[u8]) -> Vec<u8> {
     let mut bytes = rgba.to_vec();
@@ -98,6 +103,12 @@ mod tests {
     fn the_window_goes_in_the_bottom_right_corner() {
         let left_of_the_primary = bounds(-1280, 100, 1280, 720);
         assert_eq!(placement(left_of_the_primary, 380, 200), (-380, 620));
+    }
+
+    #[test]
+    fn the_menu_covers_the_monitor() {
+        assert_eq!(screen_size(bounds(-1280, 0, 1280, 720)), (1280, 720));
+        assert_eq!(screen_size(bounds(0, 0, 0, -5)), (1, 1));
     }
 
     #[test]

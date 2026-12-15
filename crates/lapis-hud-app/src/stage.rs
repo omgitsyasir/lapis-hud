@@ -23,15 +23,21 @@ pub struct ToastView {
     pub slide: f32,
 }
 
-/// Everything to draw, top to bottom: the newest toast is last, nearest the corner.
+/// Everything to draw, top to bottom: the newest toast is last, nearest the corner. While
+/// the quick menu is open it is drawn instead of the toasts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
     pub toasts: Vec<ToastView>,
+    pub menu: Option<crate::menu::MenuView>,
 }
 
 impl Frame {
     pub fn is_empty(&self) -> bool {
-        self.toasts.is_empty()
+        self.toasts.is_empty() && self.menu.is_none()
+    }
+
+    pub fn has_menu(&self) -> bool {
+        self.menu.is_some()
     }
 }
 
@@ -119,7 +125,7 @@ impl Stage {
                 }
             })
             .collect();
-        Frame { toasts }
+        Frame { toasts, menu: None }
     }
 
     /// Whether the next frame will differ from this one without anything happening.

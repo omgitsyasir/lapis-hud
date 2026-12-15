@@ -127,7 +127,7 @@ pub fn snapshot(file: &Path) -> Result<(), String> {
             slide: 0.0,
         })
         .collect();
-    let rendered = Renderer::new()?.render(&Frame { toasts }, 1.0);
+    let rendered = Renderer::new()?.render(&Frame { toasts, menu: None }, 1.0);
     let rendered = rendered.ok_or("nothing to draw")?;
     let saved = rendered.pixmap.save_png(file);
     saved.map_err(|error| format!("can't write the snapshot: {error}"))

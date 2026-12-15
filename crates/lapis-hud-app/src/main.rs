@@ -7,9 +7,11 @@ use std::sync::mpsc::channel;
 
 use lapis_hud_app::app::{App, Exit};
 use lapis_hud_app::args::{self, Command};
+use lapis_hud_app::hotkey::{self, Setting};
+use lapis_hud_app::menu::MenuController;
 use lapis_hud_app::present::{self, null::NullPresenter, Presenter};
 use lapis_hud_app::{demo, driver, link, log, surface};
-use lapis_hud_ipc::{IpcConfig, StopReason};
+use lapis_hud_ipc::{HudOptions, IpcConfig, NoQueries, StopReason};
 
 fn main() -> ExitCode {
     log::install_panic_hook();
@@ -22,14 +24,22 @@ fn main() -> ExitCode {
     };
     let folder = std::env::var_os(surface::DATA_DIR_VARIABLE).filter(|folder| !folder.is_empty());
     log::init(folder.map(PathBuf::from).as_deref());
+    let env = std::env::var_os(surface::MENU_HOTKEY_VARIABLE);
+    let (menu, note) = hotkey::resolve(
+        args.menu_hotkey,
+        env.as_deref().map(|v| v.to_str().unwrap_or("")),
+    );
+    if let Some(note) = note {
+        log::line(&note);
+    }
     let run = match args.command {
         Command::Version => {
             let version = env!("CARGO_PKG_VERSION");
             writeln!(std::io::stdout(), "lapis-hud {version}").map_err(|error| error.to_string())
         }
         Command::Snapshot(file) => demo::snapshot(&file),
-        Command::Demo => show_demo(args.headless),
-        Command::Companion => accompany(args.headless),
+        Command::Demo => show_demo(args.headless, menu),
+        Command::Companion => accompany(args.headless, menu),
     };
     match run {
         Ok(()) => ExitCode::SUCCESS,
@@ -40,31 +50,42 @@ fn main() -> ExitCode {
     }
 }
 
-fn presenter(headless: bool) -> Result<Box<dyn Presenter>, String> {
+fn presenter(headless: bool, menu: Setting) -> Result<Box<dyn Presenter>, String> {
+    let hotkey = match menu {
+        Setting::On(hotkey) => Some(hotkey),
+        Setting::Off => None,
+    };
     match headless {
-        true => Ok(Box::new(NullPresenter)),
-        false => present::platform(),
+        true => Ok(Box::new(NullPresenter::default())),
+        false => present::platform(hotkey),
     }
 }
 
-fn accompany(headless: bool) -> Result<(), String> {
+fn app(menu: Setting) -> App {
+    App::with_menu(
+        HudOptions::default(),
+        MenuController::new(menu, Box::new(NoQueries)),
+    )
+}
+
+fn accompany(headless: bool, menu: Setting) -> Result<(), String> {
     // The errors name a variable but never show its value.
     let Some(config) = IpcConfig::from_env().map_err(|error| error.to_string())? else {
         log::line("running without Lapis");
         return Ok(());
     };
-    let mut presenter = presenter(headless)?;
+    let mut presenter = presenter(headless, menu)?;
     let (sender, inbox) = channel();
     link::spawn(config, sender).map_err(|error| format!("can't start: {error}"))?;
-    finish(driver::run(&mut App::default(), presenter.as_mut(), &inbox))
+    finish(driver::run(&mut app(menu), presenter.as_mut(), &inbox))
 }
 
-fn show_demo(headless: bool) -> Result<(), String> {
-    let mut presenter = presenter(headless)?;
+fn show_demo(headless: bool, menu: Setting) -> Result<(), String> {
+    let mut presenter = presenter(headless, menu)?;
     let icon = demo::Icon::create().map_err(|error| format!("can't write the icon: {error}"))?;
     let (sender, inbox) = channel();
     demo::play(sender, icon.path()).map_err(|error| format!("can't start: {error}"))?;
-    finish(driver::run(&mut App::default(), presenter.as_mut(), &inbox))
+    finish(driver::run(&mut app(menu), presenter.as_mut(), &inbox))
 }
 
 /// A run that is over, a signal and an ending session are all ordinary ends.

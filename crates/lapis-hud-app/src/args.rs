@@ -3,10 +3,12 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::surface::{FLAG_DEMO, FLAG_HEADLESS, FLAG_SNAPSHOT, FLAG_VERSION};
+use crate::hotkey::{self, Setting};
+use crate::surface::{FLAG_DEMO, FLAG_HEADLESS, FLAG_MENU_HOTKEY, FLAG_SNAPSHOT, FLAG_VERSION};
 
 pub const USAGE: &str =
-    "usage: lapis-hud [--demo | --snapshot <file.png> | --version] [--headless]";
+    "usage: lapis-hud [--demo | --snapshot <file.png> | --version] [--headless] \
+     [--menu-hotkey <keys|off>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -24,16 +26,27 @@ pub struct Args {
     pub command: Command,
     /// Open no window.
     pub headless: bool,
+    /// The quick-menu hotkey given for this run.
+    pub menu_hotkey: Option<Setting>,
 }
 
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, &'static str> {
     let mut args = args.into_iter();
     let mut command = None;
     let mut headless = false;
+    let mut menu_hotkey = None;
     while let Some(arg) = args.next() {
         let next = match arg.to_str() {
             Some(FLAG_HEADLESS) => {
                 headless = true;
+                continue;
+            }
+            Some(FLAG_MENU_HOTKEY) => {
+                let value = args.next().ok_or(USAGE)?;
+                let setting = value.to_str().and_then(hotkey::parse).ok_or(USAGE)?;
+                if menu_hotkey.replace(setting).is_some() {
+                    return Err(USAGE);
+                }
                 continue;
             }
             Some(FLAG_DEMO) => Command::Demo,
@@ -48,6 +61,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, &'static 
     Ok(Args {
         command: command.unwrap_or(Command::Companion),
         headless,
+        menu_hotkey,
     })
 }
 
@@ -72,6 +86,28 @@ mod tests {
         let snapshot = Command::Snapshot("a.png".into());
         assert_eq!(parsed(&["--snapshot", "a.png"]).unwrap().command, snapshot);
         assert_eq!(parsed(&["--version"]).unwrap().command, Command::Version);
+    }
+
+    #[test]
+    fn the_menu_hotkey_is_read() {
+        let args = parsed(&["--menu-hotkey", "ctrl+alt+m", "--demo", "--headless"]).unwrap();
+        assert_eq!((args.command, args.headless), (Command::Demo, true));
+        assert_eq!(args.menu_hotkey, hotkey::parse("Ctrl+Alt+M"));
+        let off = parsed(&["--headless", "--menu-hotkey", "off"]).unwrap();
+        assert_eq!(off.menu_hotkey, Some(Setting::Off));
+        assert_eq!(parsed(&[]).unwrap().menu_hotkey, None);
+    }
+
+    #[test]
+    fn a_bad_menu_hotkey_is_refused() {
+        let cases = [
+            &["--menu-hotkey"][..],
+            &["--menu-hotkey", "L"],
+            &["--menu-hotkey", "off", "--menu-hotkey", "off"],
+        ];
+        for args in cases {
+            assert_eq!(parsed(args), Err(USAGE), "{args:?}");
+        }
     }
 
     #[test]

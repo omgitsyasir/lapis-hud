@@ -1,4 +1,4 @@
-//! Connecting, and making the window so that it can never take input.
+//! Connecting, and making the window so that it takes no input until the quick menu asks.
 
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::shape::{self, ConnectionExt as _};
@@ -86,7 +86,7 @@ fn create_window(connection: &RustConnection, root: Window, visual: u32) -> Resu
         .colormap(colormap)
         // The window manager leaves it alone, and so never gives it focus.
         .override_redirect(1)
-        .event_mask(EventMask::EXPOSURE);
+        .event_mask(EventMask::EXPOSURE | EventMask::KEY_PRESS);
     connection
         .create_window(
             32,

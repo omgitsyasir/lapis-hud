@@ -1,76 +1,40 @@
-//! The only `unsafe` in the workspace: the Win32 calls behind the toast window.
+//! The only `unsafe` in the workspace: the Win32 calls behind the HUD's window.
 //!
-//! Nothing here calls `SetForegroundWindow`, `SetFocus` or `SetActiveWindow`, and the
-//! window is only ever shown without being activated.
+//! Nothing calls `SetFocus` or `SetActiveWindow`. `SetForegroundWindow` is called only by
+//! `input.rs`, when the user opens the quick menu with its hotkey and to give focus back
+//! when it closes. Otherwise the window is only ever shown without being activated.
+
+mod input;
+mod monitor;
 
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::core::w;
-use windows_sys::Win32::Foundation::{
-    GetLastError, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
-};
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_CLASS_ALREADY_EXISTS, HWND, POINT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetMonitorInfoW,
-    MonitorFromWindow, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, RGBQUAD,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, RGBQUAD,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::HiDpi::{
-    GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-    MDT_EFFECTIVE_DPI,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClassNameW,
-    GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect, PeekMessageW,
-    RegisterClassW, SetWindowPos, ShowWindow, SystemParametersInfoW, UpdateLayeredWindow,
-    HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, MSG, PM_REMOVE, SPI_GETCLIENTAREAANIMATION,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_ENDSESSION,
-    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_QUERYENDSESSION, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, PeekMessageW, RegisterClassW, SetWindowPos,
+    ShowWindow, UpdateLayeredWindow, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-use crate::present::geometry::Bounds;
+pub(super) use monitor::{animations_enabled, set_dpi_aware, surroundings};
 
-static SESSION_ENDING: AtomicBool = AtomicBool::new(false);
-
-/// What is around the window the user is using.
-pub(super) struct Surroundings {
-    pub(super) monitor: Bounds,
-    pub(super) work: Bounds,
-    /// Nothing when the desktop itself is in front.
-    pub(super) in_front: Option<Bounds>,
-    pub(super) dpi: u32,
-}
-
-/// The toast window. It stays on the thread that made it, as its messages must.
+/// The HUD's window. It stays on the thread that made it, as its messages must.
 pub(super) struct Window {
     handle: HWND,
+    /// The window that was in front when the quick menu took the input.
+    previous: HWND,
+    hotkey: bool,
     /// Keeps the type from moving to another thread.
     _thread: PhantomData<*const ()>,
-}
-
-unsafe extern "system" fn procedure(
-    window: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match message {
-        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
-        WM_NCHITTEST => HTTRANSPARENT as LRESULT,
-        WM_QUERYENDSESSION => 1,
-        WM_ENDSESSION => {
-            if wparam != 0 {
-                SESSION_ENDING.store(true, Ordering::SeqCst);
-            }
-            0
-        }
-        // SAFETY: these are the arguments Windows gave this procedure.
-        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
-    }
 }
 
 impl Window {
@@ -80,7 +44,7 @@ impl Window {
         let instance = unsafe { GetModuleHandleW(null()) };
         let class = WNDCLASSW {
             style: 0,
-            lpfnWndProc: Some(procedure),
+            lpfnWndProc: Some(input::procedure),
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: instance,
@@ -122,12 +86,14 @@ impl Window {
         }
         Ok(Self {
             handle,
+            previous: null_mut(),
+            hotkey: false,
             _thread: PhantomData,
         })
     }
 
-    /// Handles waiting messages. True once the session is ending.
-    pub(super) fn pump(&mut self) -> bool {
+    /// Handles waiting messages and says what they were.
+    pub(super) fn pump(&mut self) -> input::Pumped {
         let mut message = MSG {
             hwnd: null_mut(),
             message: 0,
@@ -142,7 +108,7 @@ impl Window {
                 DispatchMessageW(&message);
             }
         }
-        SESSION_ENDING.load(Ordering::SeqCst)
+        input::pending()
     }
 
     /// Gives the window these premultiplied BGRA pixels, this size, at this place.
@@ -249,6 +215,8 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        self.release();
+        self.unregister_hotkey();
         // SAFETY: the window was made on this thread, as the type can't leave it, and is
         // destroyed only here.
         unsafe {
@@ -261,87 +229,4 @@ fn failure(what: &str) -> String {
     // SAFETY: reads this thread's last error.
     let code = unsafe { GetLastError() };
     format!("{what} (error {code})")
-}
-
-pub(super) fn set_dpi_aware() {
-    // SAFETY: the argument is a documented constant. It fails only if awareness was
-    // already set, which leaves nothing to do.
-    unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
-}
-
-/// Whether the user lets windows animate. True if Windows won't say.
-pub(super) fn animations_enabled() -> bool {
-    let mut enabled: i32 = 1;
-    // SAFETY: this query writes one BOOL, which `enabled` has room for.
-    unsafe {
-        let target = std::ptr::from_mut(&mut enabled).cast::<c_void>();
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, target, 0);
-    }
-    enabled != 0
-}
-
-fn bounds(rect: RECT) -> Bounds {
-    Bounds {
-        x: rect.left,
-        y: rect.top,
-        width: rect.right - rect.left,
-        height: rect.bottom - rect.top,
-    }
-}
-
-/// Whether `window` is the desktop, which covers its monitor without being full screen.
-fn is_desktop(window: HWND) -> bool {
-    // SAFETY: both calls take no arguments.
-    let (shell, desktop) = unsafe { (GetShellWindow(), GetDesktopWindow()) };
-    if window == shell || window == desktop {
-        return true;
-    }
-    let mut name = [0u16; 16];
-    // SAFETY: the length given is the buffer's.
-    let length = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
-    let name = String::from_utf16_lossy(&name[..length.max(0) as usize]);
-    name == "WorkerW" || name == "Progman"
-}
-
-/// The monitor of the window in front, or the primary one.
-pub(super) fn surroundings() -> Option<Surroundings> {
-    let empty = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        rcMonitor: empty,
-        rcWork: empty,
-        dwFlags: 0,
-    };
-    let (mut horizontal, mut vertical) = (96, 96);
-    // SAFETY: a window handle may be null or stale in these calls, which then fail or
-    // fall back to the primary monitor. `info` has its size set, and every out pointer is
-    // to a local of the right type.
-    let (window, found, mut rect, rect_found, dpi_found) = unsafe {
-        let window = GetForegroundWindow();
-        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY);
-        let found = GetMonitorInfoW(monitor, &mut info);
-        let mut rect = empty;
-        let rect_found = !window.is_null() && GetWindowRect(window, &mut rect) != 0;
-        let dpi = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut horizontal, &mut vertical);
-        (window, found, rect, rect_found, dpi == 0)
-    };
-    if found == 0 {
-        return None;
-    }
-    if !rect_found || is_desktop(window) {
-        rect = empty;
-    }
-    Some(Surroundings {
-        monitor: bounds(info.rcMonitor),
-        work: bounds(info.rcWork),
-        in_front: (rect.right > rect.left).then(|| bounds(rect)),
-        dpi: if dpi_found { horizontal } else { 96 },
-    })
 }

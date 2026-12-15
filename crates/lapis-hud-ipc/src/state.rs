@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use crate::menu::SessionLog;
 use crate::{AchievementUnlock, ClientEvent, StopReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +67,8 @@ pub struct HudState {
     options: HudOptions,
     connection: Connection,
     suspended: bool,
+    held: bool,
+    session: SessionLog,
     visible: VecDeque<Toast>,
     pending: VecDeque<Toast>,
     dropped: u64,
@@ -88,6 +91,8 @@ impl HudState {
             options,
             connection: Connection::Connecting,
             suspended: false,
+            held: false,
+            session: SessionLog::default(),
             visible: VecDeque::new(),
             pending: VecDeque::new(),
             dropped: 0,
@@ -102,6 +107,20 @@ impl HudState {
 
     pub fn is_suspended(&self) -> bool {
         self.suspended
+    }
+
+    /// What the HUD saw of this run, for the quick menu.
+    pub fn session(&self) -> &SessionLog {
+        &self.session
+    }
+
+    /// While held (the quick menu is open) toasts keep their time, as when suspended.
+    pub fn set_held(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held
     }
 
     /// The toasts on screen, oldest first.
@@ -124,6 +143,7 @@ impl HudState {
     pub fn apply(&mut self, event: ClientEvent, now: Duration) -> bool {
         // Time up to now passes under the state the event is about to change.
         let expired = self.tick(now);
+        self.session.observe(&event, now);
         // An event only adds toasts to the screen or clears it, so their number will do.
         let before = (self.connection.clone(), self.suspended, self.visible.len());
         match event {
@@ -149,12 +169,12 @@ impl HudState {
         expired || before != (self.connection.clone(), self.suspended, self.visible.len())
     }
 
-    /// Lets time pass; true when the toasts on screen changed. A suspended game's toasts
-    /// keep their time.
+    /// Lets time pass; true when the toasts on screen changed. A suspended game's toasts,
+    /// and held ones, keep their time.
     pub fn tick(&mut self, now: Duration) -> bool {
         let passed = now.saturating_sub(self.clock);
         self.clock = self.clock.max(now);
-        if self.suspended {
+        if self.suspended || self.held {
             return false;
         }
         for toast in &mut self.visible {
@@ -168,7 +188,7 @@ impl HudState {
 
     /// When [`tick`](Self::tick) next has something to do, so a renderer need not poll.
     pub fn next_deadline(&self) -> Option<Duration> {
-        if self.suspended {
+        if self.suspended || self.held {
             return None;
         }
         let soonest = self.visible.iter().map(|toast| toast.remaining).min();

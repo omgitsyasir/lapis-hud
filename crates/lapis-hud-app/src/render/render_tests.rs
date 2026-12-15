@@ -20,7 +20,7 @@ fn view(id: u64, rarity: Option<Rarity>) -> ToastView {
 }
 
 fn render(toasts: Vec<ToastView>, scale: f32) -> Rendered {
-    let frame = Frame { toasts };
+    let frame = Frame { toasts, menu: None };
     Renderer::new().unwrap().render(&frame, scale).unwrap()
 }
 
@@ -145,6 +145,7 @@ fn a_renderer_forgets_toasts_that_are_gone() {
     let mut renderer = Renderer::new().unwrap();
     let both = Frame {
         toasts: vec![view(1, None), view(2, None)],
+        menu: None,
     };
     renderer.render(&both, 1.0).unwrap();
     assert_eq!(renderer.layers.len(), 2);

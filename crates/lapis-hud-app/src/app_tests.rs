@@ -59,3 +59,67 @@ fn it_draws_often_only_while_something_moves() {
     let near_the_end = Duration::from_millis(5_960);
     assert_eq!(app.frame(near_the_end).1, Duration::from_millis(40));
 }
+
+fn toggle(app: &mut App, now: Duration) {
+    assert_eq!(
+        app.handle(Msg::Menu(MenuInput::Toggle), now),
+        Flow::Continue
+    );
+}
+
+#[test]
+fn an_open_menu_hides_toasts_and_holds_their_time() {
+    let mut app = with_a_toast();
+    assert_eq!(app.frame(Duration::ZERO).0.toasts.len(), 1);
+    toggle(&mut app, Duration::from_secs(1));
+    let (frame, wait) = app.frame(Duration::from_secs(1));
+    assert!(frame.has_menu() && frame.toasts.is_empty());
+    assert_eq!(wait, IDLE);
+
+    // Long past the toast's time.
+    let later = Duration::from_secs(60);
+    assert!(app.frame(later).0.has_menu());
+    toggle(&mut app, later);
+    let (frame, _) = app.frame(later);
+    assert!(!frame.has_menu());
+    assert_eq!(frame.toasts.len(), 1);
+}
+
+#[test]
+fn a_disconnect_closes_the_menu() {
+    let mut app = App::default();
+    toggle(&mut app, Duration::ZERO);
+    assert!(app.menu_open());
+    let lost = Msg::Client(ClientEvent::Disconnected);
+    assert_eq!(app.handle(lost, Duration::ZERO), Flow::Continue);
+    assert!(!app.menu_open());
+    assert!(app.frame(Duration::ZERO).0.is_empty());
+}
+
+#[test]
+fn an_open_menu_keeps_the_hud_from_being_idle() {
+    let mut app = App::default();
+    assert!(app.is_idle());
+    toggle(&mut app, Duration::ZERO);
+    assert!(!app.is_idle());
+    app.close_menu();
+    assert!(app.is_idle());
+}
+
+#[test]
+fn every_end_is_immediate_with_the_menu_open() {
+    let ends = [
+        (Msg::Signal, Exit::Signal),
+        (Msg::SessionEnd, Exit::SessionEnd),
+        (
+            Msg::Client(ClientEvent::Stopped(StopReason::RunOver)),
+            Exit::Stopped(StopReason::RunOver),
+        ),
+    ];
+    for (msg, exit) in ends {
+        let mut app = App::default();
+        toggle(&mut app, Duration::ZERO);
+        assert!(app.frame(Duration::ZERO).0.has_menu());
+        assert_eq!(app.handle(msg, Duration::ZERO), Flow::Exit(exit));
+    }
+}

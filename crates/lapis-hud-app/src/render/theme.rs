@@ -12,6 +12,15 @@ pub const BG_ACTIVE: Rgb = Rgb(0x29, 0x33, 0x45);
 pub const BORDER_SUBTLE: Rgb = Rgb(0x27, 0x30, 0x43);
 pub const TEXT_PRIMARY: Rgb = Rgb(0xef, 0xf2, 0xf7);
 pub const TEXT_MUTED: Rgb = Rgb(0xa5, 0xab, 0xb7);
+pub const BG_SURFACE: Rgb = Rgb(0x11, 0x19, 0x2a);
+pub const BG_HOVER: Rgb = Rgb(0x21, 0x2a, 0x3c);
+pub const BORDER_STRONG: Rgb = Rgb(0x6e, 0x86, 0xb7);
+pub const TEXT_SECONDARY: Rgb = Rgb(0xc3, 0xc7, 0xd1);
+pub const ACCENT: Rgb = Rgb(0x74, 0x9b, 0xff);
+pub const ACCENT_FG: Rgb = Rgb(0x09, 0x0d, 0x16);
+pub const ERROR: Rgb = Rgb(0xef, 0x44, 0x44);
+/// The scrim is `bg-canvas` at 70%.
+pub const SCRIM_ALPHA: f32 = 0.7;
 
 pub const CARD_WIDTH: f32 = 340.0;
 pub const RADIUS: f32 = 8.0;
@@ -23,6 +32,24 @@ pub const ICON_GAP: f32 = 12.0;
 pub const STACK_GAP: f32 = 8.0;
 /// Between the stack and the edges of the screen.
 pub const EDGE: f32 = 16.0;
+
+/// The quick menu: scrim over the game, one modal-style panel (tokens sections 4 and 6).
+/// Headings are Inter 600, as IBM Plex Sans isn't bundled.
+pub const MENU_WIDTH: f32 = 480.0;
+pub const MENU_PADDING: f32 = 20.0;
+pub const MENU_HEADING_SIZE: f32 = 18.0;
+pub const MENU_HEADING_LINE: f32 = 26.0;
+pub const MENU_SECTION_GAP: f32 = 16.0;
+pub const MENU_LABEL_SIZE: f32 = 12.0;
+pub const MENU_LABEL_LINE: f32 = 17.0;
+/// For 14 px body text.
+pub const MENU_ROW_LINE: f32 = 20.0;
+pub const MENU_ICON: f32 = 32.0;
+pub const MENU_ROW_GAP: f32 = 8.0;
+pub const PROGRESS_HEIGHT: f32 = 6.0;
+pub const BUTTON_HEIGHT: f32 = 32.0;
+pub const BUTTON_SIDE: f32 = 14.0;
+pub const BUTTON_RADIUS: f32 = 6.0;
 
 /// The shadow is `0 8 24` of `bg-canvas` at 40%.
 pub const SHADOW_OFFSET: f32 = 8.0;

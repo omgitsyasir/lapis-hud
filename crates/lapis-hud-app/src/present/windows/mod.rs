@@ -1,17 +1,24 @@
-//! A layered window that clicks and keys pass by.
+//! A layered window that clicks and keys pass by, except while the quick menu is open.
 
 #[allow(unsafe_code)]
 mod ffi;
+mod keys;
 
-use super::geometry::{bgra, placement, toast_area, Bounds};
+use super::geometry::{bgra, placement, screen_size, toast_area, Bounds};
 use super::{PlatformEvent, Presenter, SurfaceInfo};
+use crate::hotkey::Hotkey;
+use crate::log;
+use crate::menu::MenuInput;
 use crate::render::Renderer;
 use crate::stage::Frame;
 
-/// Where the toasts that are up are shown.
+/// Where what is up is shown.
 #[derive(Debug, Clone, Copy)]
 struct Target {
+    /// Where toasts go.
     area: Bounds,
+    /// What the quick menu covers.
+    monitor: Bounds,
     scale: f32,
 }
 
@@ -23,32 +30,53 @@ pub struct WindowsPresenter {
 }
 
 impl WindowsPresenter {
-    pub fn new() -> Result<Self, String> {
+    /// `hotkey` opens the quick menu. One that can't be registered is logged, and the HUD
+    /// goes on without a menu.
+    pub fn new(hotkey: Option<Hotkey>) -> Result<Self, String> {
         // Before any window, so that sizes are in real pixels.
         ffi::set_dpi_aware();
+        let mut window = ffi::Window::create()?;
+        if let Some(hotkey) = hotkey {
+            let (flags, key) = (
+                keys::modifiers(hotkey.modifiers),
+                keys::virtual_key(hotkey.key),
+            );
+            if let Err(error) = window.register_hotkey(flags, key) {
+                let label = hotkey.label();
+                log::line(&format!(
+                    "can't register the quick-menu hotkey {label}: {error}"
+                ));
+            }
+        }
         Ok(Self {
-            window: ffi::Window::create()?,
+            window,
             renderer: Renderer::new()?,
             shown: None,
         })
     }
 }
 
-/// The corner of the monitor with the window the user is using.
+/// The monitor with the window the user is using.
 fn target() -> Result<Target, String> {
     let around = ffi::surroundings().ok_or("can't tell which monitor to use")?;
     Ok(Target {
         area: toast_area(around.monitor, around.work, around.in_front),
+        monitor: around.monitor,
         scale: around.dpi as f32 / 96.0,
     })
 }
 
 impl Presenter for WindowsPresenter {
     fn pump(&mut self) -> Vec<PlatformEvent> {
-        match self.window.pump() {
-            true => vec![PlatformEvent::SessionEnd],
-            false => Vec::new(),
-        }
+        let pumped = self.window.pump();
+        let events = [
+            (pumped.session_ending, PlatformEvent::SessionEnd),
+            (pumped.toggle, PlatformEvent::Menu(MenuInput::Toggle)),
+            (pumped.dismiss, PlatformEvent::Menu(MenuInput::Dismiss)),
+            (pumped.activate, PlatformEvent::Menu(MenuInput::Activate)),
+        ];
+        let happened = events.into_iter().filter(|(happened, _)| *happened);
+        happened.map(|(_, event)| event).collect()
     }
 
     fn surface_info(&self) -> SurfaceInfo {
@@ -63,11 +91,23 @@ impl Presenter for WindowsPresenter {
             Some(target) => target,
             None => target()?,
         };
-        let Some(rendered) = self.renderer.render(frame, target.scale) else {
+        let rendered = match frame.has_menu() {
+            true => {
+                let screen = screen_size(target.monitor);
+                self.renderer.render_menu(frame, target.scale, screen)
+            }
+            false => self.renderer.render(frame, target.scale),
+        };
+        let Some(rendered) = rendered else {
             return Ok(());
         };
         let (width, height) = (rendered.pixmap.width(), rendered.pixmap.height());
-        let at = placement(target.area, width, height);
+        // UpdateLayeredWindow takes the place every time, so the toasts go back to the
+        // corner after the menu.
+        let at = match frame.has_menu() {
+            true => (target.monitor.x, target.monitor.y),
+            false => placement(target.area, width, height),
+        };
         let pixels = bgra(rendered.pixmap.data());
         // The picture is in place before the window shows.
         self.window.update(&pixels, (width, height), at)?;
@@ -79,7 +119,18 @@ impl Presenter for WindowsPresenter {
     }
 
     fn hide(&mut self) {
+        self.window.release();
         self.window.hide();
         self.shown = None;
+    }
+
+    fn set_interactive(&mut self, interactive: bool) -> Result<(), String> {
+        match interactive {
+            true => self.window.capture(),
+            false => {
+                self.window.release();
+                Ok(())
+            }
+        }
     }
 }

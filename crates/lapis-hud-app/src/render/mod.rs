@@ -1,9 +1,11 @@
 //! A [`Frame`] into premultiplied pixels, on the CPU and without a display.
 //!
 //! The picture is the window: the stack of cards with room for their shadows, flush with
-//! the corner of the screen.
+//! the corner of the screen. While the quick menu is open it is the whole screen instead:
+//! see [`Renderer::render_menu`].
 
 mod card;
+pub mod menu;
 mod shadow;
 pub mod text;
 pub mod theme;
@@ -32,6 +34,8 @@ pub struct Area {
 pub struct Rendered {
     pub pixmap: Pixmap,
     pub cards: Vec<Area>,
+    /// The quick menu's panel, when the picture is the menu.
+    pub panel: Option<Area>,
 }
 
 /// A card with its shadow, drawn once and then only placed.
@@ -59,8 +63,12 @@ impl Renderer {
         })
     }
 
-    /// `None` when there is nothing to draw.
+    /// `None` when there is nothing to draw, or when the frame is the quick menu, which
+    /// [`render_menu`](Self::render_menu) draws.
     pub fn render(&mut self, frame: &Frame, scale: f32) -> Option<Rendered> {
+        if frame.has_menu() {
+            return None;
+        }
         let scale = scale.clamp(0.5, 4.0);
         if scale != self.scale {
             self.layers.clear();
@@ -120,7 +128,31 @@ impl Renderer {
             });
             y += layer.card_height as i32 + gap;
         }
-        Some(Rendered { pixmap, cards })
+        Some(Rendered {
+            pixmap,
+            cards,
+            panel: None,
+        })
+    }
+
+    /// The quick menu over a screen of `screen` physical pixels. `None` if the frame has no
+    /// menu or the screen no size.
+    pub fn render_menu(
+        &mut self,
+        frame: &Frame,
+        scale: f32,
+        screen: (u32, u32),
+    ) -> Option<Rendered> {
+        let view = frame.menu.as_ref()?;
+        if screen.0 == 0 || screen.1 == 0 {
+            return None;
+        }
+        let drawn = menu::draw(&self.fonts, view, scale.clamp(0.5, 4.0), screen)?;
+        Some(Rendered {
+            pixmap: drawn.pixmap,
+            cards: Vec::new(),
+            panel: Some(drawn.panel),
+        })
     }
 
     fn layer(&mut self, toast: &ToastView, scale: f32) -> Option<Layer> {

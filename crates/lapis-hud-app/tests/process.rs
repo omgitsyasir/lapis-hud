@@ -9,8 +9,10 @@ mod engine;
 
 use engine::{hang_up, welcome, Engine, TOKEN};
 
-/// How long the engine gives a companion is 5 s.
-const PROMPT: Duration = Duration::from_secs(3);
+/// lapis-core gives a companion 5 s to exit once its run is over (protocol/v1/lapis-companion.md,
+/// Lifecycle), then kills it. Polling up to that limit, measured from the moment the engine
+/// hangs up, keeps the assertion the spec makes without failing on a busy machine.
+const COMPANION_LIMIT: Duration = Duration::from_secs(5);
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Killed if a test fails with it still running.
@@ -76,7 +78,7 @@ async fn it_exits_once_the_run_is_over() {
             hang_up(engine.accept().await);
         }
     });
-    let status = exit_within(&mut hud, PROMPT).await;
+    let status = exit_within(&mut hud, COMPANION_LIMIT).await;
     refusing.abort();
 
     assert!(status.success(), "{status}");
@@ -93,7 +95,7 @@ async fn it_exits_once_the_engine_is_gone() {
 
     drop(engine);
     hang_up(server.into_inner());
-    let status = exit_within(&mut hud, PROMPT).await;
+    let status = exit_within(&mut hud, COMPANION_LIMIT).await;
 
     assert!(status.success(), "{status}");
     assert!(log(data.path()).contains("Unreachable"));
@@ -111,7 +113,7 @@ async fn it_exits_cleanly_when_told_to() {
     let pid = hud.0.id().to_string();
     let killed = Command::new("kill").args(["-TERM", &pid]).status().unwrap();
     assert!(killed.success());
-    let status = exit_within(&mut hud, PROMPT).await;
+    let status = exit_within(&mut hud, COMPANION_LIMIT).await;
 
     assert!(status.success(), "{status}");
     assert!(log(data.path()).contains("Signal"));
@@ -122,7 +124,7 @@ async fn without_lapis_it_exits_at_once() {
     let data = tempfile::tempdir().unwrap();
     let mut hud = Hud(command(data.path()).spawn().unwrap());
 
-    let status = exit_within(&mut hud, PROMPT).await;
+    let status = exit_within(&mut hud, COMPANION_LIMIT).await;
 
     assert!(status.success(), "{status}");
     assert!(log(data.path()).contains("running without Lapis"));
@@ -137,7 +139,7 @@ async fn a_bad_configuration_is_an_error_that_shows_no_value() {
         .env("LAPIS_IPC_TOKEN", TOKEN);
     let mut hud = Hud(command.spawn().unwrap());
 
-    let status = exit_within(&mut hud, PROMPT).await;
+    let status = exit_within(&mut hud, COMPANION_LIMIT).await;
 
     assert!(!status.success());
     assert!(!log(data.path()).contains("not-an-endpoint"));
