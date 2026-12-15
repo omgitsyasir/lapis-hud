@@ -5,7 +5,7 @@ In-game HUD, achievement toasts, and quick-menu overlay for Lapis.
 - `crates/lapis-hud-ipc/` — Renderer-agnostic `lapis-rpc` client (`6i` JSON-RPC 2.0 over Windows Named Pipes / Linux Unix domain sockets) and HUD state/toast queue.
 - `crates/lapis-hud-app/` — v1 borderless transparent always-on-top overlay window (`winit` / `egui` or `wgpu`), consuming `lapis-hud-ipc`.
 - `assets/` — Fonts, notification sounds, and default icons.
-- `packaging/` — Scripts to bundle and Ed25519-sign release archives for `lapis-core` (`6k`).
+- `packaging/` — Scripts to bundle unsigned release archives (manifest v2) for `lapis-core`; integrity is per-file hashes.
 
 ## Engineering Guardrails
 - **v1 Architecture (Borderless Transparent Window):** Do **not** implement DLL injection or DirectX/Vulkan/OpenGL graphics hooks in v1. Keep `lapis-hud-ipc` completely decoupled from the windowing/rendering backend so a future hook or layer-shell renderer can swap in without touching IPC or state logic.
