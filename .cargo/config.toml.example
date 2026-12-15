@@ -1,5 +1,5 @@
 # Copy to `.cargo/config.toml` (gitignored) to build against a local lapis-core checkout.
-# CI always builds against the pinned tag (v0.1.0-beta.5). See docs/reference/development.md.
+# CI always builds against the pinned tag (v0.1.0-beta.6). See docs/reference/development.md.
 # Cargo never reads this `.example` file, so it cannot change a build.
 
 [patch."https://github.com/omgitsyasir/lapis-core"]

@@ -2,7 +2,7 @@
 
 The HUD sends one request, [`hello`](ipc.md#hello), so the only error codes it acts on are
 those in the answer to `hello`. It reads `error.data.code`
-([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#errors)).
+([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#errors)).
 Any other code, an answer without one (such as `-326xx`), and a connection that closes without
 an answer all count as a refusal. The names are `ERROR_CODES_HANDLED` in
 `crates/lapis-hud-ipc/src/surface.rs`.
@@ -75,7 +75,7 @@ exit in `crates/lapis-hud-app/src/main.rs` (`finish`). Every stop is logged as
   ```
 
 - **Notes:** An engine code, not one of `ipc.*`
-  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#errors)).
+  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#errors)).
   `crates/lapis-hud-ipc/src/session.rs` (`handshake`).
 
 ## Exit codes

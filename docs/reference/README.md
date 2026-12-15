@@ -27,9 +27,9 @@ Every entry is a heading `` ### `name` `` followed by these fields, as list item
   `0.1.0`.
 - Other `###` headings are not allowed on a checked page; use `##` for sections.
 - Cross-repo protocols live once in `lapis-core` and are linked, not copied:
-  [lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md)
+  [lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md)
   and
-  [lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-companion.md),
+  [lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-companion.md),
   at the pinned tag.
 - The docs change in the same change as the code (lapis-program roadmap §0, rule 5).
 

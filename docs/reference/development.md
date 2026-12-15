@@ -9,21 +9,21 @@ Not entry-checked by `just docs-check`.
 | `just verify` | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (what CI requires) |
 | `just docs-check` | Checks `docs/reference/` against the code (see [README.md](README.md#checking)); non-blocking in CI until P2 |
 | `just stage <platform>` | Builds and stages the release tree for `windows` or `linux` (host platform only) under `target/staging/<platform>` |
-| `just package <platform>` | Stages, then packs and verifies `dist/lapis-extension-<platform>.zip` (needs `LAPIS_SIGNING_KEY` and `lapis-extpack`) |
+| `just package <platform>` | Stages, then packs and verifies `dist/lapis-extension-<platform>.zip` (needs `lapis-extpack`: `LAPIS_EXTPACK` or `PATH`) |
 | `cargo run -p lapis-hud-app -- --demo` | Shows the demo toasts without an engine |
 
 Rust 1.90 is the minimum (`rust-version` in `Cargo.toml`).
 
 ## The lapis-core pin
 
-Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.5`**. In this
+Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.6`**. In this
 repo it appears in:
 
-- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.5`
-  and `core-ref: 'v0.1.0-beta.5'` (the `lapis-extpack` that packs and signs releases).
+- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.6`
+  and `core-ref: 'v0.1.0-beta.6'` (the `lapis-extpack` that packs and verifies releases).
 - `.github/workflows/package-check.yml`: the default of `LAPIS_CORE_REF`. The repo variable
   `LAPIS_CORE_REF` overrides it, for package-check only.
-- The spec links in `docs/reference/` (`blob/v0.1.0-beta.5/...`).
+- The spec links in `docs/reference/` (`blob/v0.1.0-beta.6/...`).
 
 ## Building against an unreleased lapis-core
 

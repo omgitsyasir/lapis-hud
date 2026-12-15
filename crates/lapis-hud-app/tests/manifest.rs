@@ -38,7 +38,7 @@ fn both_manifests_describe_this_companion() {
         assert!(well_formed(id, &[]), "{path}: {id}");
         assert!(well_formed(version, &['+']), "{path}: {version}");
         assert_eq!(version, env!("CARGO_PKG_VERSION"), "{path}");
-        assert_eq!(manifest["schemaVersion"], 1, "{path}");
+        assert_eq!(manifest["schemaVersion"], 2, "{path}");
         assert_eq!(manifest["kind"], "Companion", "{path}");
         assert_eq!(manifest["provides"], json!(["companion:hud"]), "{path}");
         assert_eq!(manifest["entryPoints"], json!([entry]), "{path}");
@@ -47,13 +47,38 @@ fn both_manifests_describe_this_companion() {
     }
 }
 
-/// Files, key and signature come with packaging; made-up ones must not slip in before.
+/// Files are filled in by `lapis-extpack`; publisherKey and signature are not part of schema
+/// version 2.
 #[test]
-fn the_templates_are_unsigned() {
+fn the_templates_leave_packaging_fields_out() {
     for path in [WINDOWS, LINUX] {
         let manifest = manifest(path);
         for member in ["files", "publisherKey", "signature"] {
             assert!(manifest.get(member).is_none(), "{path}: {member}");
+        }
+    }
+}
+
+/// Every top-level key is a schema version 2 property, so a stale v1-only field fails.
+#[test]
+fn the_templates_use_only_schema_v2_properties() {
+    const PROPERTIES: [&str; 11] = [
+        "schemaVersion",
+        "id",
+        "version",
+        "kind",
+        "displayName",
+        "files",
+        "entryPoints",
+        "platforms",
+        "provides",
+        "permissions",
+        "overlay",
+    ];
+    for path in [WINDOWS, LINUX] {
+        let manifest = manifest(path);
+        for key in manifest.as_object().unwrap().keys() {
+            assert!(PROPERTIES.contains(&key.as_str()), "{path}: {key}");
         }
     }
 }

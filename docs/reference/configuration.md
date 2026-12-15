@@ -4,7 +4,7 @@ Everything the HUD reads from its environment and command line, and the files it
 names are the tables in `crates/lapis-hud-ipc/src/surface.rs` (`ENV_VARS`) and
 `crates/lapis-hud-app/src/surface.rs` (`ENV_VARS`, `CLI_FLAGS`, `FILES`). A companion is
 started by the engine with no arguments and a cleared environment
-([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-companion.md#what-it-is-given)).
+([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-companion.md#what-it-is-given)).
 
 Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY` and
 `XAUTHORITY` are read by the X11 library on Linux, not by the HUD itself; see
@@ -32,8 +32,8 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ```
 
 - **Notes:** Set by the engine
-  ([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-companion.md#what-it-is-given),
-  [finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#finding-the-engine)).
+  ([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-companion.md#what-it-is-given),
+  [finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#finding-the-engine)).
   The check keeps the token from being sent to a remote pipe. Never logged.
   `crates/lapis-hud-ipc/src/config.rs`.
 
@@ -54,7 +54,7 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ```
 
 - **Notes:** Set by the engine, the same token as the game's
-  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-companion.md#what-it-is-given)).
+  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-companion.md#what-it-is-given)).
   Never logged; `Debug` shows `Token(..)`. `crates/lapis-hud-ipc/src/config.rs`.
 
 ### `LAPIS_EXTENSION_DATA_DIR`
@@ -72,7 +72,7 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ```
 
 - **Notes:** Set by the engine; it is also the companion's working folder
-  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-companion.md#what-it-is-given)).
+  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-companion.md#what-it-is-given)).
   Read in `crates/lapis-hud-app/src/main.rs`.
 
 ### `LAPIS_HUD_MENU_HOTKEY`

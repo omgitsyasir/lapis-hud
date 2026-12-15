@@ -2,13 +2,13 @@
 
 The HUD is a client of the Lapis local IPC, version 1, and runs as the engine's companion. The
 wire format lives once in `lapis-core` and is linked, not copied:
-[lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md)
-([finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#finding-the-engine),
-[framing](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#framing),
-[handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#handshake),
-[notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
-[limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#limits),
-[reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#reconnecting)).
+[lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md)
+([finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#finding-the-engine),
+[framing](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#framing),
+[handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#handshake),
+[notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
+[limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#limits),
+[reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#reconnecting)).
 This page says what the HUD itself sends, reads and does. The names are the tables in
 `crates/lapis-hud-ipc/src/surface.rs`.
 
@@ -73,7 +73,7 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** `encode_hello` in `crates/lapis-hud-ipc/src/protocol.rs`; the handshake is
   `session.rs`. The token is never logged, and `IpcConfig`'s `Debug` hides it. Spec:
-  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#handshake).
+  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#handshake).
 
 ## Consumed
 
@@ -101,7 +101,7 @@ retry rules are in `reconnect.rs`.
   local file of at most 4 MiB whose image is at most 2048 px a side; a decoder panic is caught;
   anything wrong means a toast without an icon. Decoding is `unlock()` in
   `crates/lapis-hud-ipc/src/protocol.rs`. Spec:
-  [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.5/protocol/v1/lapis-ipc.md#notifications-from-the-engine).
+  [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#notifications-from-the-engine).
 
 ### `suspended`
 
