@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use lapis_hud_ipc::{
-    HudState, MenuAnswer, MenuAnswers, MenuRequest, MenuRequestKind, NoQueries, QuickMenu,
-    QuickMenuSource,
+    HudState, MenuAnswer, MenuAnswers, MenuRefresh, MenuRequest, NoQueries, QueryFailure,
+    QuickMenu, QuickMenuSource,
 };
 
 use crate::hotkey::{default_hotkey, Setting};
@@ -37,6 +37,7 @@ pub struct MenuController {
     hotkey_label: Option<String>,
     source: Box<dyn QuickMenuSource>,
     answers: MenuAnswers,
+    refresh: MenuRefresh,
 }
 
 impl Default for MenuController {
@@ -47,7 +48,8 @@ impl Default for MenuController {
 
 impl MenuController {
     pub fn new(hotkey: Setting, source: Box<dyn QuickMenuSource>) -> Self {
-        let answers = MenuAnswers::new(source.supports(MenuRequestKind::TakeSnapshot));
+        let answers = MenuAnswers::new(|kind| source.supports(kind));
+        let refresh = MenuRefresh::new(|kind| source.supports(kind));
         let hotkey_label = match hotkey {
             Setting::On(hotkey) => Some(hotkey.label()),
             Setting::Off => None,
@@ -58,6 +60,7 @@ impl MenuController {
             hotkey_label,
             source,
             answers,
+            refresh,
         }
     }
 
@@ -66,22 +69,33 @@ impl MenuController {
     }
 
     /// Opens the menu, holds the toasts and asks the engine what it can.
-    pub fn open(&mut self, hud: &mut HudState) {
+    pub fn open(&mut self, hud: &mut HudState, now: Duration) {
         if !self.enabled || self.open {
             return;
         }
         self.open = true;
         hud.set_held(true);
-        let asks = [
-            (MenuRequestKind::SessionInfo, MenuRequest::SessionInfo),
-            (
-                MenuRequestKind::AchievementSummary,
-                MenuRequest::AchievementSummary,
-            ),
-        ];
-        for (kind, request) in asks {
-            if self.source.supports(kind) {
-                self.source.request(request);
+        let asks = self.refresh.opened(now);
+        self.ask(asks);
+    }
+
+    /// Asks again what is due while the menu is open; nothing while it is closed.
+    pub fn tick(&mut self, now: Duration) {
+        if self.open {
+            let asks = self.refresh.due(now);
+            self.ask(asks);
+        }
+    }
+
+    fn ask(&mut self, asks: Vec<MenuRequest>) {
+        for request in asks {
+            let kind = request.kind();
+            if !self.source.request(request) {
+                // Never sent, so never answered: it no longer waits.
+                self.answer(MenuAnswer::Failed {
+                    kind,
+                    failure: QueryFailure::Lost,
+                });
             }
         }
     }
@@ -94,22 +108,32 @@ impl MenuController {
         hud.set_held(false);
     }
 
-    pub fn input(&mut self, input: MenuInput, hud: &mut HudState) {
+    pub fn input(&mut self, input: MenuInput, hud: &mut HudState, now: Duration) {
         match input {
             MenuInput::Toggle if self.open => self.close(hud),
-            MenuInput::Toggle => self.open(hud),
+            MenuInput::Toggle => self.open(hud, now),
             MenuInput::Dismiss => self.close(hud),
             MenuInput::Activate => {
                 if self.open && self.answers.snapshot_requested() {
-                    self.source
-                        .request(MenuRequest::TakeSnapshot { label: None });
+                    let snapshot = MenuRequest::TakeSnapshot { label: None };
+                    if !self.source.request(snapshot) {
+                        self.answers.snapshot_not_sent();
+                    }
                 }
             }
         }
     }
 
+    /// Updates what is shown; never opens the menu or changes who has the input.
     pub fn answer(&mut self, answer: MenuAnswer) {
+        self.refresh.answered(&answer);
         self.answers.apply(answer);
+    }
+
+    /// A new connection: what the last engine could not answer may be asked again.
+    pub fn connected(&mut self) {
+        self.answers.connected();
+        self.refresh.connected();
     }
 
     /// What to draw; `None` while closed.
@@ -119,7 +143,7 @@ impl MenuController {
         }
         let mut menu = QuickMenu::build(hud, &self.answers, now);
         menu.session_playtime = menu.session_playtime.map(whole_minutes);
-        menu.total_playtime = menu.total_playtime.map(whole_minutes);
+        menu.total_playtime = menu.total_playtime.clone().map(whole_minutes);
         Some(MenuView {
             menu,
             hotkey: self.hotkey_label.clone(),

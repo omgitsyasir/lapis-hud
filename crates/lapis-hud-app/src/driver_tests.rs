@@ -284,3 +284,18 @@ fn toasts_come_back_after_the_menu_fails_to_draw() {
         .all(|call| *call == Call::MenuFailed));
     assert_eq!(presenter.calls[tries..], [Call::Present(1), Call::Hide]);
 }
+
+#[test]
+fn an_answer_to_a_closed_menu_takes_no_input() {
+    let (sender, inbox) = channel();
+    sender.send(unlock()).unwrap();
+    let answer = lapis_hud_ipc::MenuAnswer::SnapshotScheduled;
+    sender
+        .send(Msg::Client(ClientEvent::MenuAnswer(answer)))
+        .unwrap();
+    drop(sender);
+    let mut presenter = Recorder::default();
+
+    assert_eq!(run(&mut brief(), &mut presenter, &inbox), Exit::Finished);
+    assert_eq!(presenter.calls, [Call::Present(1), Call::Hide]);
+}

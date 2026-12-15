@@ -1,5 +1,6 @@
 //! Making the menu fit the screen: fewer list rows first, then a smaller scale.
 
+use lapis_hud_ipc::Fetched;
 use tiny_skia::Pixmap;
 
 use super::super::text::Fonts;
@@ -42,12 +43,17 @@ pub(super) fn fit(
     while height > room(scale) {
         let menu = &mut fitted.menu;
         let recent = menu.recent.len();
-        let in_progress = menu.in_progress.as_ref().map_or(0, Vec::len);
+        let in_progress = match &menu.in_progress {
+            Fetched::Known(items) => items.len(),
+            Fetched::Loading | Fetched::Unavailable => 0,
+        };
         if recent <= 1 && in_progress <= 1 {
             break;
         }
         if in_progress >= recent {
-            menu.in_progress.as_mut().map(Vec::pop);
+            if let Fetched::Known(items) = &mut menu.in_progress {
+                items.pop();
+            }
         } else {
             menu.recent.pop();
         }

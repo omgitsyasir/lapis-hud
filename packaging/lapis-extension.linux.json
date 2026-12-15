@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "lapis-hud",
-  "version": "0.2.0-beta.1",
+  "version": "0.3.0-beta.1",
   "kind": "Companion",
   "displayName": "Lapis HUD",
   "provides": ["companion:hud"],

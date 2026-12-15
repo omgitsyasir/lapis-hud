@@ -20,6 +20,7 @@ async fn next(events: &mut Receiver<ClientEvent>) -> Option<ClientEvent> {
 fn connected() -> Option<ClientEvent> {
     Some(ClientEvent::Connected {
         game_id: "g".into(),
+        platform: None,
     })
 }
 

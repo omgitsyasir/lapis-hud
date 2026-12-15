@@ -81,17 +81,23 @@ mod platform {
 
 pub use platform::{hang_up, Engine};
 
-/// Reads the hello, lets the client in and tells it the game is suspended.
+/// Reads the hello, lets the client in (answering the hello's own id) and tells it the game
+/// is suspended.
 pub async fn welcome<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> BufReader<S> {
     let mut stream = BufReader::new(stream);
     let mut hello = String::new();
     stream.read_line(&mut hello).await.unwrap();
     assert!(hello.contains(TOKEN) && hello.ends_with('\n'));
-    let answer = concat!(
-        r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"gameId":"g"}}"#,
-        "\n",
-        r#"{"jsonrpc":"2.0","method":"suspended","params":{}}"#,
-        "\n",
+    let hello: serde_json::Value = serde_json::from_str(&hello).unwrap();
+    let id = &hello["id"];
+    let answer = format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":1,"gameId":"g"}}}}"#,
+            "\n",
+            r#"{{"jsonrpc":"2.0","method":"suspended","params":{{}}}}"#,
+            "\n",
+        ),
+        id
     );
     stream.write_all(answer.as_bytes()).await.unwrap();
     stream

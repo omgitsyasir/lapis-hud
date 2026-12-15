@@ -1,6 +1,6 @@
 //! The menu's pixels at known places, on a 1280 x 720 screen.
 
-use lapis_hud_ipc::{AchievementUnlock, Progress, QuickMenu, SnapshotState};
+use lapis_hud_ipc::{AchievementUnlock, Fetched, Progress, QuickMenu, SnapshotState};
 
 use super::*;
 use crate::render::Renderer;
@@ -12,11 +12,12 @@ fn view(snapshot: SnapshotState) -> MenuView {
     MenuView {
         menu: QuickMenu {
             title: Some("game-1".into()),
+            platform: None,
             session_playtime: Some(std::time::Duration::from_secs(3_900)),
-            total_playtime: None,
-            progress: None,
+            total_playtime: Fetched::Unavailable,
+            progress: Fetched::Unavailable,
             recent: Vec::new(),
-            in_progress: None,
+            in_progress: Fetched::Unavailable,
             snapshot,
         },
         hotkey: Some("Ctrl+Shift+L".into()),
@@ -106,7 +107,7 @@ fn a_ready_snapshot_button_is_accent() {
 fn the_progress_bar_fills_in_proportion() {
     let mut view = view(SnapshotState::Unavailable);
     assert!(drawn(&view, 1.0).progress.is_none());
-    view.menu.progress = Some(Progress {
+    view.menu.progress = Fetched::Known(Progress {
         unlocked: 1,
         total: 4,
     });
@@ -169,8 +170,8 @@ fn crowded() -> MenuView {
         current: 1,
         max: 2,
     };
-    view.menu.in_progress = Some((0..4).map(item).collect());
-    view.menu.progress = Some(Progress {
+    view.menu.in_progress = Fetched::Known((0..4).map(item).collect());
+    view.menu.progress = Fetched::Known(Progress {
         unlocked: 1,
         total: 2,
     });
@@ -200,9 +201,10 @@ fn rows_go_before_the_scale_does_and_each_list_keeps_one() {
     assert_eq!((fitted.clone(), scale), (full.clone(), 1.0));
 
     let (fitted, scale) = fit::fit(&fonts, &full, 1.5, 720).unwrap();
-    assert!(fitted.menu.recent.len() < 5 || fitted.menu.in_progress.as_ref().unwrap().len() < 4);
+    let in_progress = fitted.menu.in_progress.clone().known().unwrap();
+    assert!(fitted.menu.recent.len() < 5 || in_progress.len() < 4);
     assert!(!fitted.menu.recent.is_empty());
-    assert!(!fitted.menu.in_progress.unwrap().is_empty());
+    assert!(!in_progress.is_empty());
     assert!(scale <= 1.5);
 
     let (fitted, scale) = fit::fit(&fonts, &full, 2.0, 600).unwrap();
@@ -210,4 +212,88 @@ fn rows_go_before_the_scale_does_and_each_list_keeps_one() {
     assert!(scale < 2.0);
     let height = fit::measure(&fonts, &fitted).unwrap();
     assert!((height + 2.0 * theme::EDGE) * scale <= 600.0 + 0.01);
+}
+
+#[test]
+fn every_answered_snapshot_button_is_accent_again() {
+    let refused = SnapshotState::Refused {
+        code: "ipc.runOver".into(),
+    };
+    for state in [SnapshotState::Scheduled, refused, SnapshotState::NoAnswer] {
+        let drawn = drawn(&view(state.clone()), 1.0);
+        assert_eq!(inside_button(&drawn), solid(theme::ACCENT), "{state:?}");
+    }
+    let requested = drawn(&view(SnapshotState::Requested), 1.0);
+    assert_eq!(inside_button(&requested), solid(theme::BG_SURFACE));
+}
+
+/// Whether `pixmap` has a pixel of `colour` in `area`.
+fn has_colour(pixmap: &Pixmap, area: (i32, i32, i32, i32), colour: theme::Rgb) -> bool {
+    let (x0, y0, x1, y1) = area;
+    (y0..y1).any(|y| (x0..x1).any(|x| colour_near(pixmap, x, y, colour)))
+}
+
+fn colour_near(pixmap: &Pixmap, x: i32, y: i32, wanted: theme::Rgb) -> bool {
+    let (r, g, b, a) = colour(pixmap, x, y);
+    a == 255 && r.abs_diff(wanted.0) <= 8 && g.abs_diff(wanted.1) <= 8 && b.abs_diff(wanted.2) <= 8
+}
+
+#[test]
+fn a_refusal_is_captioned_in_the_error_colour_cleaned_and_cut() {
+    let code = format!("ipc.\u{7}{}", "x".repeat(200));
+    let drawn = drawn(&view(SnapshotState::Refused { code }), 1.0);
+    let button = drawn.button;
+    let right = drawn.panel.x + drawn.panel.width as i32;
+    let caption = (
+        button.x + button.width as i32,
+        button.y,
+        right,
+        button.y + button.height as i32,
+    );
+    assert!(has_colour(&drawn.pixmap, caption, theme::ERROR));
+    let ready = drawn_ready_caption();
+    assert!(!has_colour(&ready.0, ready.1, theme::ERROR));
+}
+
+fn drawn_ready_caption() -> (Pixmap, (i32, i32, i32, i32)) {
+    let drawn = drawn(&view(SnapshotState::Ready), 1.0);
+    let button = drawn.button;
+    let right = drawn.panel.x + drawn.panel.width as i32;
+    let area = (
+        button.x + button.width as i32,
+        button.y,
+        right,
+        button.y + button.height as i32,
+    );
+    (drawn.pixmap, area)
+}
+
+#[test]
+fn loading_values_and_a_platform_still_fit() {
+    let mut view = crowded();
+    view.menu.platform = Some("steam".into());
+    view.menu.total_playtime = Fetched::Loading;
+    view.menu.progress = Fetched::Loading;
+    view.menu.in_progress = Fetched::Loading;
+    let fonts = Fonts::new().unwrap();
+    for (screen, scale) in [((1280, 720), 1.0), ((640, 360), 1.0)] {
+        let drawn = draw(&fonts, &view, scale, screen).unwrap();
+        let bottom = drawn.panel.y + drawn.panel.height as i32;
+        assert!(
+            drawn.panel.y >= 0 && bottom <= screen.1 as i32,
+            "{screen:?}"
+        );
+    }
+    assert!(drawn(&view, 1.0).progress.is_none());
+}
+
+#[test]
+fn the_title_line_joins_title_and_platform() {
+    assert_eq!(
+        title_line(Some("Game"), Some("steam")).as_deref(),
+        Some("Game \u{b7} steam")
+    );
+    assert_eq!(title_line(None, Some("steam")).as_deref(), Some("steam"));
+    assert_eq!(title_line(Some("Game"), None).as_deref(), Some("Game"));
+    assert_eq!(title_line(None, None), None);
 }

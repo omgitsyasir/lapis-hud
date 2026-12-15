@@ -28,8 +28,6 @@ jobs:
       - run: just verify
 
   docs-check:
-    # Non-blocking until P2 (lapis-program ROADMAP §3.2).
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

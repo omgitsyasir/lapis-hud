@@ -48,16 +48,29 @@ pub(crate) struct Engine {
 }
 
 pub(crate) fn token() -> Token {
+    token_of(SECRET)
+}
+
+pub(crate) fn token_of(secret: &str) -> Token {
     #[cfg(windows)]
     let endpoint = r"\\.\pipe\lapis-0a";
     #[cfg(unix)]
     let endpoint = "/tmp/lapis.sock";
-    IpcConfig::new(endpoint, SECRET).unwrap().token
+    IpcConfig::new(endpoint, secret).unwrap().token
 }
 
 pub(crate) fn start(
     mode: u8,
     options: ClientOptions,
+) -> (Engine, ClientHandle, mpsc::Receiver<ClientEvent>) {
+    start_with_token(mode, options, token())
+}
+
+/// As [`start`], with a token of the caller's: the fixtures' is `fixture-token`.
+pub(crate) fn start_with_token(
+    mode: u8,
+    options: ClientOptions,
+    token: Token,
 ) -> (Engine, ClientHandle, mpsc::Receiver<ClientEvent>) {
     let (sender, accepted) = mpsc::unbounded_channel();
     let mode = Arc::new(AtomicU8::new(mode));
@@ -65,7 +78,7 @@ pub(crate) fn start(
         accepted: sender,
         mode: Arc::clone(&mode),
     };
-    let (handle, events) = spawn_with(connector, token(), options);
+    let (handle, events) = spawn_with(connector, token, options);
     (Engine { accepted, mode }, handle, events)
 }
 
@@ -92,14 +105,40 @@ pub(crate) struct Server(BufReader<DuplexStream>);
 
 impl Server {
     pub(crate) async fn read_hello(&mut self) -> Value {
+        self.read_line().await
+    }
+
+    /// The next line the client wrote, as JSON.
+    pub(crate) async fn read_line(&mut self) -> Value {
         let mut line = String::new();
         self.0.read_line(&mut line).await.unwrap();
         serde_json::from_str(&line).unwrap()
     }
 
+    /// Answers query `id` with `result`.
+    pub(crate) async fn answer(&mut self, id: u64, result: Value) {
+        let line = json!({"jsonrpc": "2.0", "id": id, "result": result});
+        self.send(&line.to_string()).await;
+    }
+
+    /// Answers query `id` with an error of `code` and, if given, `data.code`.
+    pub(crate) async fn refuse(&mut self, id: u64, code: i64, data: Option<&str>) {
+        let mut error = json!({"code": code, "message": "no"});
+        if let Some(data) = data {
+            error["data"] = json!({"code": data});
+        }
+        let line = json!({"jsonrpc": "2.0", "id": id, "error": error});
+        self.send(&line.to_string()).await;
+    }
+
     pub(crate) async fn send(&mut self, line: &str) {
         let line = format!("{line}\n");
         self.0.get_mut().write_all(line.as_bytes()).await.unwrap();
+    }
+
+    /// Writes `text` as it is, without a newline.
+    pub(crate) async fn send_raw(&mut self, text: &str) {
+        self.0.get_mut().write_all(text.as_bytes()).await.unwrap();
     }
 
     /// Resolves once the client has let go of the connection.
@@ -110,13 +149,13 @@ impl Server {
 }
 
 pub(crate) fn hello_ok(version: u64) -> String {
-    let result = json!({"protocolVersion": version, "gameId": "game-1"});
-    json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string()
+    let result = json!({"protocolVersion": version, "gameId": "game-1", "platform": "steam"});
+    json!({"jsonrpc": "2.0", "id": 0, "result": result}).to_string()
 }
 
 pub(crate) fn hello_refused(code: &str) -> String {
     let error = json!({"code": -32000, "message": code, "data": {"code": code}});
-    json!({"jsonrpc": "2.0", "id": 1, "error": error}).to_string()
+    json!({"jsonrpc": "2.0", "id": 0, "error": error}).to_string()
 }
 
 pub(crate) fn notification(method: &str, params: Value) -> String {
@@ -126,5 +165,6 @@ pub(crate) fn notification(method: &str, params: Value) -> String {
 pub(crate) fn connected() -> ClientEvent {
     ClientEvent::Connected {
         game_id: "game-1".into(),
+        platform: Some("steam".into()),
     }
 }

@@ -6,13 +6,16 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use crate::menu::SessionLog;
+use crate::session_log::SessionLog;
 use crate::{AchievementUnlock, ClientEvent, StopReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Connection {
     Connecting,
-    Connected { game_id: String },
+    Connected {
+        game_id: String,
+        platform: Option<String>,
+    },
     Disconnected,
     Stopped(StopReason),
 }
@@ -147,13 +150,15 @@ impl HudState {
         // An event only adds toasts to the screen or clears it, so their number will do.
         let before = (self.connection.clone(), self.suspended, self.visible.len());
         match event {
-            ClientEvent::Connected { game_id } => {
-                self.connection = Connection::Connected { game_id };
+            ClientEvent::Connected { game_id, platform } => {
+                self.connection = Connection::Connected { game_id, platform };
                 self.suspended = false;
             }
             ClientEvent::AchievementUnlocked(achievement) => self.enqueue(achievement),
             ClientEvent::Suspended => self.suspended = true,
             ClientEvent::Resumed => self.suspended = false,
+            // The quick menu's business.
+            ClientEvent::MenuAnswer(_) => {}
             ClientEvent::Disconnected => {
                 self.connection = Connection::Disconnected;
                 // Whether the game still is can no longer be known.

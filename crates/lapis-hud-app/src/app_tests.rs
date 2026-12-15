@@ -123,3 +123,64 @@ fn every_end_is_immediate_with_the_menu_open() {
         assert_eq!(app.handle(msg, Duration::ZERO), Flow::Exit(exit));
     }
 }
+
+/// Takes every request and never answers by itself.
+#[derive(Debug)]
+struct Accepting;
+
+impl lapis_hud_ipc::QuickMenuSource for Accepting {
+    fn supports(&self, _kind: lapis_hud_ipc::MenuRequestKind) -> bool {
+        true
+    }
+
+    fn request(&mut self, _request: lapis_hud_ipc::MenuRequest) -> bool {
+        true
+    }
+}
+
+fn asking() -> App {
+    let hotkey = crate::hotkey::Setting::On(crate::hotkey::default_hotkey());
+    App::with_menu(
+        HudOptions::default(),
+        MenuController::new(hotkey, Box::new(Accepting)),
+    )
+}
+
+fn answered(answer: lapis_hud_ipc::MenuAnswer) -> Msg {
+    Msg::Client(ClientEvent::MenuAnswer(answer))
+}
+
+#[test]
+fn an_answer_after_the_menu_closed_does_not_open_it() {
+    let mut app = asking();
+    toggle(&mut app, Duration::ZERO);
+    toggle(&mut app, Duration::ZERO);
+    let scheduled = answered(lapis_hud_ipc::MenuAnswer::SnapshotScheduled);
+    assert_eq!(app.handle(scheduled, Duration::ZERO), Flow::Continue);
+    assert!(!app.menu_open() && app.is_idle());
+    assert!(app.frame(Duration::ZERO).0.is_empty());
+}
+
+#[test]
+fn a_disconnect_closes_the_menu_with_a_snapshot_asked_for() {
+    let mut app = asking();
+    toggle(&mut app, Duration::ZERO);
+    let activate = Msg::Menu(MenuInput::Activate);
+    assert_eq!(app.handle(activate, Duration::ZERO), Flow::Continue);
+    let snapshot = app.frame(Duration::ZERO).0.menu.unwrap().menu.snapshot;
+    assert_eq!(snapshot, lapis_hud_ipc::SnapshotState::Requested);
+
+    let lost = Msg::Client(ClientEvent::Disconnected);
+    assert_eq!(app.handle(lost, Duration::ZERO), Flow::Continue);
+    assert!(!app.menu_open());
+}
+
+#[test]
+fn a_stopped_client_ends_the_hud_with_queries_waiting() {
+    let mut app = asking();
+    toggle(&mut app, Duration::ZERO);
+    app.handle(Msg::Menu(MenuInput::Activate), Duration::ZERO);
+    let stopped = Msg::Client(ClientEvent::Stopped(StopReason::RunOver));
+    let exit = Flow::Exit(Exit::Stopped(StopReason::RunOver));
+    assert_eq!(app.handle(stopped, Duration::ZERO), exit);
+}

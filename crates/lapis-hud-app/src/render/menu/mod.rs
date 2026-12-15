@@ -6,6 +6,8 @@ mod sections;
 
 use tiny_skia::{FillRule, Pixmap, PixmapPaint, Rect, Transform};
 
+use lapis_hud_ipc::Fetched;
+
 use super::text::{clean, Fonts, Weight};
 use super::{paint, rounded_rect, theme, Area};
 use crate::menu::MenuView;
@@ -101,24 +103,25 @@ pub(super) fn draw(
 fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
     let menu = &view.menu;
     sections::heading(pen, "Quick menu");
-    if let Some(title) = &menu.title {
-        sections::small(pen, &clean(title), Weight::Regular, theme::TEXT_MUTED);
+    if let Some(line) = title_line(menu.title.as_deref(), menu.platform.as_deref()) {
+        sections::small(pen, &line, Weight::Regular, theme::TEXT_MUTED);
     }
 
     pen.advance(theme::MENU_SECTION_GAP);
     section(pen, "Session");
     let session = menu.session_playtime.map(sections::playtime);
     let session = session.unwrap_or_else(|| "Not connected".into());
-    sections::label_value_row(pen, "This session", Some(&session));
-    let total = menu.total_playtime.map(sections::playtime);
-    sections::label_value_row(pen, "Total playtime", total.as_deref());
+    sections::label_value_row(pen, "This session", Fetched::Known(&session));
+    let total = menu.total_playtime.clone().map(sections::playtime);
+    let total = total.as_ref().map(String::as_str);
+    sections::label_value_row(pen, "Total playtime", total);
 
     pen.advance(theme::MENU_SECTION_GAP);
     section(pen, "Achievements");
     let progress = match &menu.progress {
-        Some(progress) => {
+        Fetched::Known(progress) => {
             let count = format!("{} / {}", progress.unlocked, progress.total);
-            sections::label_value_row(pen, "Progress", Some(&count));
+            sections::label_value_row(pen, "Progress", Fetched::Known(&count));
             pen.advance(theme::MENU_ROW_GAP / 2.0);
             let fraction = match progress.total {
                 0 => 0.0,
@@ -126,8 +129,12 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
             };
             Some(sections::progress_bar(pen, fraction))
         }
-        None => {
-            sections::label_value_row(pen, "Progress", None);
+        Fetched::Loading => {
+            sections::label_value_row(pen, "Progress", Fetched::Loading);
+            None
+        }
+        Fetched::Unavailable => {
+            sections::label_value_row(pen, "Progress", Fetched::Unavailable);
             None
         }
     };
@@ -148,8 +155,14 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
     pen.advance(theme::MENU_ROW_GAP);
     subsection(pen, "In progress");
     match &menu.in_progress {
-        None => sections::small(pen, "Unavailable", Weight::Regular, theme::TEXT_MUTED),
-        Some(items) if items.is_empty() => {
+        Fetched::Loading => {
+            sections::small(pen, sections::LOADING, Weight::Regular, theme::TEXT_MUTED)
+        }
+        Fetched::Unavailable => {
+            let unavailable = sections::UNAVAILABLE;
+            sections::small(pen, unavailable, Weight::Regular, theme::TEXT_MUTED);
+        }
+        Fetched::Known(items) if items.is_empty() => {
             sections::small(
                 pen,
                 "Nothing in progress",
@@ -157,7 +170,7 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
                 theme::TEXT_MUTED,
             );
         }
-        Some(items) => {
+        Fetched::Known(items) => {
             for item in items {
                 sections::in_progress_row(pen, item);
                 pen.advance(theme::MENU_ROW_GAP);
@@ -166,7 +179,7 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
     }
 
     pen.advance(theme::MENU_SECTION_GAP);
-    let button = sections::snapshot_button(pen, menu.snapshot);
+    let button = sections::snapshot_button(pen, &menu.snapshot);
     pen.advance(theme::MENU_SECTION_GAP);
     let hint = match &view.hotkey {
         Some(hotkey) => format!("{hotkey} or Esc to close"),
@@ -174,6 +187,14 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
     };
     sections::small(pen, &hint, Weight::Regular, theme::TEXT_MUTED);
     (button, progress)
+}
+
+/// `title · platform` when both are known, else whichever is.
+fn title_line(title: Option<&str>, platform: Option<&str>) -> Option<String> {
+    match (title.map(clean), platform.map(clean)) {
+        (Some(title), Some(platform)) => Some(format!("{title} \u{b7} {platform}")),
+        (title, platform) => title.or(platform),
+    }
 }
 
 fn section(pen: &mut Pen, name: &str) {

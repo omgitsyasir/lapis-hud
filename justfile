@@ -18,7 +18,7 @@ verify:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
 
-# Check that docs/reference/ documents every public surface, and nothing that is gone (non-blocking in CI until P2)
+# Check that docs/reference/ documents every public surface, and nothing that is gone (a required CI job)
 docs-check:
     cargo run -q -p xtask -- docs-check
 

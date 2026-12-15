@@ -1,5 +1,7 @@
 use super::*;
-use crate::{HudOptions, Rarity};
+use crate::{
+    ClientEvent, HudOptions, MenuRequest, NoQueries, QuickMenuSource, Rarity, RECENT_LIMIT,
+};
 
 const fn secs(seconds: u64) -> Duration {
     Duration::from_secs(seconds)
@@ -16,9 +18,10 @@ fn unlock(name: &str) -> ClientEvent {
     ClientEvent::AchievementUnlocked(achievement(name))
 }
 
-fn connected() -> ClientEvent {
+fn connected(platform: Option<&str>) -> ClientEvent {
     ClientEvent::Connected {
         game_id: "game-1".into(),
+        platform: platform.map(str::to_owned),
     }
 }
 
@@ -26,70 +29,84 @@ fn names<'a>(unlocks: impl Iterator<Item = &'a AchievementUnlock>) -> Vec<String
     unlocks.map(|unlock| unlock.api_name.clone()).collect()
 }
 
+fn info() -> SessionInfo {
+    SessionInfo {
+        started_at: "2026-12-15T10:00:00Z".into(),
+        playtime: secs(600),
+        total_playtime: secs(36_000),
+        game_name: Some("A Game".into()),
+    }
+}
+
+fn failed(kind: MenuRequestKind, failure: QueryFailure) -> MenuAnswer {
+    MenuAnswer::Failed { kind, failure }
+}
+
+fn refused(code: &str) -> QueryFailure {
+    QueryFailure::Refused { code: code.into() }
+}
+
+fn live() -> HudState {
+    let mut hud = HudState::new(HudOptions::default());
+    hud.apply(connected(Some("steam")), secs(10));
+    hud
+}
+
 #[test]
-fn the_session_starts_at_the_first_connection_and_survives_reconnects() {
-    let mut log = SessionLog::default();
+fn the_session_log_starts_at_the_first_connection_and_survives_reconnects() {
+    let mut log = crate::SessionLog::default();
     assert_eq!(log.started_at(), None);
     log.observe(&ClientEvent::Disconnected, secs(1));
     assert_eq!(log.started_at(), None);
-    log.observe(&connected(), secs(3));
+    log.observe(&connected(None), secs(3));
     log.observe(&ClientEvent::Disconnected, secs(10));
-    log.observe(&connected(), secs(12));
+    log.observe(&connected(None), secs(12));
     assert_eq!(log.started_at(), Some(secs(3)));
-}
-
-#[test]
-fn recent_unlocks_are_newest_first_deduplicated_and_bounded() {
-    let mut log = SessionLog::default();
     for n in 0..12 {
         log.observe(&unlock(&format!("a{n}")), secs(n));
     }
-    assert_eq!(log.recent().len(), RECENT_LIMIT);
-    let recent = names(log.recent());
-    assert_eq!(recent.first().map(String::as_str), Some("a11"));
-    assert_eq!(recent.last().map(String::as_str), Some("a2"));
-
     log.observe(&unlock("a5"), secs(20));
     let recent = names(log.recent());
     assert_eq!(recent.len(), RECENT_LIMIT);
-    assert_eq!(recent[0], "a5");
-    assert_eq!(recent.iter().filter(|name| *name == "a5").count(), 1);
+    assert_eq!((recent[0].as_str(), recent[9].as_str()), ("a5", "a2"));
 }
 
 #[test]
-fn without_engine_answers_engine_fields_are_unavailable() {
+fn without_a_source_engine_fields_are_unavailable() {
     let mut hud = HudState::new(HudOptions::default());
-    let answers = MenuAnswers::new(false);
+    let answers = MenuAnswers::new(|kind| NoQueries.supports(kind));
     let before = QuickMenu::build(&hud, &answers, secs(1));
-    assert_eq!(before.session_playtime, None);
-    assert_eq!(before.title, None);
+    assert_eq!((before.session_playtime, before.title), (None, None));
 
-    hud.apply(connected(), secs(10));
+    hud.apply(connected(None), secs(10));
     for n in 0..7 {
         hud.apply(unlock(&format!("a{n}")), secs(11 + n));
     }
     let menu = QuickMenu::build(&hud, &answers, secs(100));
     assert_eq!(menu.title.as_deref(), Some("game-1"));
+    assert_eq!(menu.platform, None);
     assert_eq!(menu.session_playtime, Some(secs(90)));
-    assert_eq!(menu.total_playtime, None);
-    assert_eq!(menu.progress, None);
-    assert_eq!(menu.in_progress, None);
+    assert_eq!(menu.total_playtime, Fetched::Unavailable);
+    assert_eq!(menu.progress, Fetched::Unavailable);
+    assert_eq!(menu.in_progress, Fetched::Unavailable);
     assert_eq!(menu.snapshot, SnapshotState::Unavailable);
     assert_eq!(names(menu.recent.iter()), ["a6", "a5", "a4", "a3", "a2"]);
 }
 
 #[test]
-fn engine_answers_take_precedence() {
-    let mut hud = HudState::new(HudOptions::default());
-    hud.apply(connected(), secs(10));
-    hud.apply(unlock("local"), secs(11));
-    let mut answers = MenuAnswers::new(true);
-    answers.apply(MenuAnswer::SessionInfo(SessionInfo {
-        started_at: Some("2026-12-15T10:00:00Z".into()),
-        playtime: secs(600),
-        total_playtime: secs(36_000),
-        game_name: Some("A Game".into()),
-    }));
+fn values_load_while_connected_then_are_known() {
+    let mut answers = MenuAnswers::new(|_| true);
+    let offline = QuickMenu::build(&HudState::default(), &answers, secs(1));
+    assert_eq!(offline.total_playtime, Fetched::Unavailable);
+
+    let hud = live();
+    let loading = QuickMenu::build(&hud, &answers, secs(20));
+    assert_eq!(loading.platform.as_deref(), Some("steam"));
+    assert_eq!(loading.total_playtime, Fetched::Loading);
+    assert_eq!(loading.progress, Fetched::Loading);
+    assert_eq!(loading.in_progress, Fetched::Loading);
+
+    answers.apply(MenuAnswer::SessionInfo(info()));
     let in_progress = vec![InProgress {
         api_name: "p".into(),
         title: None,
@@ -109,35 +126,114 @@ fn engine_answers_take_precedence() {
     let menu = QuickMenu::build(&hud, &answers, secs(20));
     assert_eq!(menu.title.as_deref(), Some("A Game"));
     assert_eq!(menu.session_playtime, Some(secs(600)));
-    assert_eq!(menu.total_playtime, Some(secs(36_000)));
+    assert_eq!(menu.total_playtime, Fetched::Known(secs(36_000)));
     let progress = Progress {
         unlocked: 4,
         total: 40,
     };
-    assert_eq!(menu.progress, Some(progress));
-    assert_eq!(menu.in_progress, Some(in_progress));
+    assert_eq!(menu.progress, Fetched::Known(progress));
+    assert_eq!(menu.in_progress, Fetched::Known(in_progress));
     assert_eq!(names(menu.recent.iter()), ["engine"]);
     assert_eq!(menu.snapshot, SnapshotState::Ready);
 }
 
 #[test]
-fn snapshot_state_machine() {
-    let mut unavailable = MenuAnswers::new(false);
-    assert!(!unavailable.snapshot_requested());
-    assert_eq!(unavailable.snapshot(), SnapshotState::Unavailable);
+fn a_failure_keeps_what_is_known_and_ends_loading() {
+    let hud = live();
+    let mut answers = MenuAnswers::new(|_| true);
+    answers.apply(MenuAnswer::SessionInfo(info()));
+    answers.apply(failed(
+        MenuRequestKind::SessionInfo,
+        refused("ipc.rateLimited"),
+    ));
+    let summary = MenuRequestKind::AchievementSummary;
+    answers.apply(failed(summary, QueryFailure::TimedOut));
+    let menu = QuickMenu::build(&hud, &answers, secs(20));
+    assert_eq!(menu.total_playtime, Fetched::Known(secs(36_000)));
+    assert_eq!(menu.progress, Fetched::Unavailable);
+    // A new connection asks again.
+    answers.connected();
+    let menu = QuickMenu::build(&hud, &answers, secs(20));
+    assert_eq!(menu.progress, Fetched::Loading);
+}
 
-    let mut answers = MenuAnswers::new(true);
-    assert_eq!(answers.snapshot(), SnapshotState::Ready);
-    assert!(answers.snapshot_requested());
-    assert_eq!(answers.snapshot(), SnapshotState::Requested);
+#[test]
+fn an_engine_without_the_queries_makes_all_three_unavailable_until_reconnected() {
+    let hud = live();
+    let mut answers = MenuAnswers::new(|_| true);
+    answers.apply(failed(
+        MenuRequestKind::SessionInfo,
+        QueryFailure::Unsupported,
+    ));
+    let menu = QuickMenu::build(&hud, &answers, secs(20));
+    assert_eq!(menu.total_playtime, Fetched::Unavailable);
+    assert_eq!(menu.in_progress, Fetched::Unavailable);
+    assert_eq!(menu.snapshot, SnapshotState::Unavailable);
     assert!(!answers.snapshot_requested());
+
+    answers.connected();
+    assert_eq!(answers.snapshot(), &SnapshotState::Ready);
+    assert_eq!(
+        QuickMenu::build(&hud, &answers, secs(20)).progress,
+        Fetched::Loading
+    );
+}
+
+#[test]
+fn snapshot_state_machine() {
+    let mut unavailable = MenuAnswers::new(|_| false);
+    assert!(!unavailable.snapshot_requested());
+    assert_eq!(unavailable.snapshot(), &SnapshotState::Unavailable);
+
+    let mut answers = MenuAnswers::new(|_| true);
+    assert_eq!(answers.snapshot(), &SnapshotState::Ready);
+    let snapshot = MenuRequestKind::TakeSnapshot;
+    let ends = [
+        (MenuAnswer::SnapshotScheduled, SnapshotState::Scheduled),
+        (
+            failed(snapshot, refused("ipc.runOver")),
+            SnapshotState::Refused {
+                code: "ipc.runOver".into(),
+            },
+        ),
+        (
+            failed(snapshot, QueryFailure::TimedOut),
+            SnapshotState::NoAnswer,
+        ),
+        (
+            failed(snapshot, QueryFailure::Lost),
+            SnapshotState::NoAnswer,
+        ),
+    ];
+    for (answer, state) in ends {
+        assert!(answers.snapshot_requested());
+        assert_eq!(answers.snapshot(), &SnapshotState::Requested);
+        assert!(!answers.snapshot_requested());
+        answers.apply(answer);
+        assert_eq!(answers.snapshot(), &state);
+    }
+    assert!(answers.snapshot_requested());
+    answers.snapshot_not_sent();
+    assert_eq!(answers.snapshot(), &SnapshotState::NoAnswer);
+    // A late answer changes nothing once settled.
     answers.apply(MenuAnswer::SnapshotScheduled);
-    assert_eq!(answers.snapshot(), SnapshotState::Scheduled);
+    assert_eq!(answers.snapshot(), &SnapshotState::NoAnswer);
+}
+
+#[test]
+fn an_unsupported_snapshot_answer_settles_a_requested_one() {
+    let mut answers = MenuAnswers::new(|_| true);
     assert!(answers.snapshot_requested());
-    answers.apply(MenuAnswer::SnapshotFailed);
-    assert_eq!(answers.snapshot(), SnapshotState::Failed);
-    assert!(answers.snapshot_requested());
-    assert_eq!(answers.snapshot(), SnapshotState::Requested);
+    answers.apply(failed(
+        MenuRequestKind::SessionInfo,
+        QueryFailure::Unsupported,
+    ));
+    assert_eq!(answers.snapshot(), &SnapshotState::Requested);
+    answers.apply(failed(
+        MenuRequestKind::TakeSnapshot,
+        QueryFailure::Unsupported,
+    ));
+    assert_eq!(answers.snapshot(), &SnapshotState::Unavailable);
 }
 
 #[test]
@@ -150,7 +246,7 @@ fn no_queries_supports_nothing() {
     ] {
         assert!(!source.supports(kind));
     }
-    source.request(MenuRequest::TakeSnapshot { label: None });
     let request = MenuRequest::TakeSnapshot { label: None };
     assert_eq!(request.kind(), MenuRequestKind::TakeSnapshot);
+    assert!(!source.request(request));
 }

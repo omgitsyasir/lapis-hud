@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use lapis_hud_ipc::{ClientEvent, HudOptions, HudState, MenuAnswer, StopReason};
+use lapis_hud_ipc::{ClientEvent, HudOptions, HudState, StopReason};
 
 use crate::menu::{MenuController, MenuInput};
 use crate::stage::{Frame, Stage};
@@ -22,8 +22,6 @@ pub enum Msg {
     SessionEnd,
     /// The user did something to the quick menu.
     Menu(MenuInput),
-    /// The engine answered the quick menu.
-    MenuAnswer(MenuAnswer),
 }
 
 /// Why the HUD ends.
@@ -72,18 +70,21 @@ impl App {
             Msg::SessionEnd => return Flow::Exit(Exit::SessionEnd),
             Msg::Client(ClientEvent::Stopped(reason)) => return Flow::Exit(Exit::Stopped(reason)),
             Msg::Menu(input) => {
-                self.menu.input(input, &mut self.hud);
+                self.menu.input(input, &mut self.hud, now);
                 return Flow::Continue;
             }
-            Msg::MenuAnswer(answer) => {
+            Msg::Client(ClientEvent::MenuAnswer(answer)) => {
+                // Only what the menu shows changes, open or not.
                 self.menu.answer(answer);
                 return Flow::Continue;
             }
             Msg::Client(event) => event,
         };
-        if matches!(event, ClientEvent::Disconnected) {
+        match event {
             // The run may be over: the menu should not stay over the game meanwhile.
-            self.menu.close(&mut self.hud);
+            ClientEvent::Disconnected => self.menu.close(&mut self.hud),
+            ClientEvent::Connected { .. } => self.menu.connected(),
+            _ => {}
         }
         self.hud.apply(event, now);
         self.stage.sync(self.hud.visible(), now);
@@ -105,6 +106,7 @@ impl App {
     /// What to draw at `now`, and how long until it is worth asking again.
     pub fn frame(&mut self, now: Duration) -> (Frame, Duration) {
         self.hud.tick(now);
+        self.menu.tick(now);
         if let Some(view) = self.menu.view(&self.hud, now) {
             // Toasts are held and not drawn; the stage catches up once the menu closes.
             let frame = Frame {

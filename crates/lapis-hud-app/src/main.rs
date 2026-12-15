@@ -11,7 +11,7 @@ use lapis_hud_app::hotkey::{self, Setting};
 use lapis_hud_app::menu::MenuController;
 use lapis_hud_app::present::{self, null::NullPresenter, Presenter};
 use lapis_hud_app::{demo, driver, link, log, surface};
-use lapis_hud_ipc::{HudOptions, IpcConfig, NoQueries, StopReason};
+use lapis_hud_ipc::{HudOptions, IpcConfig, NoQueries, QuickMenuSource, StopReason};
 
 fn main() -> ExitCode {
     log::install_panic_hook();
@@ -61,11 +61,8 @@ fn presenter(headless: bool, menu: Setting) -> Result<Box<dyn Presenter>, String
     }
 }
 
-fn app(menu: Setting) -> App {
-    App::with_menu(
-        HudOptions::default(),
-        MenuController::new(menu, Box::new(NoQueries)),
-    )
+fn app(menu: Setting, source: Box<dyn QuickMenuSource>) -> App {
+    App::with_menu(HudOptions::default(), MenuController::new(menu, source))
 }
 
 fn accompany(headless: bool, menu: Setting) -> Result<(), String> {
@@ -76,8 +73,9 @@ fn accompany(headless: bool, menu: Setting) -> Result<(), String> {
     };
     let mut presenter = presenter(headless, menu)?;
     let (sender, inbox) = channel();
-    link::spawn(config, sender).map_err(|error| format!("can't start: {error}"))?;
-    finish(driver::run(&mut app(menu), presenter.as_mut(), &inbox))
+    let queries = link::spawn(config, sender).map_err(|error| format!("can't start: {error}"))?;
+    let mut app = app(menu, Box::new(queries));
+    finish(driver::run(&mut app, presenter.as_mut(), &inbox))
 }
 
 fn show_demo(headless: bool, menu: Setting) -> Result<(), String> {
@@ -85,7 +83,9 @@ fn show_demo(headless: bool, menu: Setting) -> Result<(), String> {
     let icon = demo::Icon::create().map_err(|error| format!("can't write the icon: {error}"))?;
     let (sender, inbox) = channel();
     demo::play(sender, icon.path()).map_err(|error| format!("can't start: {error}"))?;
-    finish(driver::run(&mut app(menu), presenter.as_mut(), &inbox))
+    // Without an engine the menu's engine-fed values say they are unavailable.
+    let mut app = app(menu, Box::new(NoQueries));
+    finish(driver::run(&mut app, presenter.as_mut(), &inbox))
 }
 
 /// A run that is over, a signal and an ending session are all ordinary ends.

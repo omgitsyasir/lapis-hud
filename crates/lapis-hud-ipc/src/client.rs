@@ -7,34 +7,31 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout, timeout_at, Instant};
 
 use crate::config::{IpcConfig, Token};
-use crate::protocol::{AchievementUnlock, ServerNotification};
+use crate::queries::{drain_lost, IpcQueries, Query, QUERY_CAPACITY};
+use crate::query::MenuAnswer;
 use crate::reconnect::Retry;
 use crate::session::{greet, Failure};
 use crate::transport::{Connect, PlatformConnector};
+use crate::unlock::AchievementUnlock;
 
 /// What the client tells the HUD.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientEvent {
     Connected {
         game_id: String,
+        /// The game's own platform, from engines of IPC 1.1 on.
+        platform: Option<String>,
     },
     AchievementUnlocked(AchievementUnlock),
     Suspended,
     Resumed,
+    /// What came of a query asked through [`ClientHandle::queries`]. Every query gets one,
+    /// and those of a connection come before its [`ClientEvent::Disconnected`].
+    MenuAnswer(MenuAnswer),
     /// A connection ended and another is being tried. What happened meanwhile is lost.
     Disconnected,
     /// The last event: nothing more will be tried.
     Stopped(StopReason),
-}
-
-impl From<ServerNotification> for ClientEvent {
-    fn from(told: ServerNotification) -> Self {
-        match told {
-            ServerNotification::AchievementUnlocked(unlock) => Self::AchievementUnlocked(unlock),
-            ServerNotification::Suspended => Self::Suspended,
-            ServerNotification::Resumed => Self::Resumed,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +63,8 @@ pub struct ClientOptions {
     /// A connection that lasted this long is retried at once when it ends. Shorter ones are
     /// spaced out more each time.
     pub stable_after: Duration,
+    /// How long a query may wait for its answer, from when the client takes it up.
+    pub request_timeout: Duration,
 }
 
 impl Default for ClientOptions {
@@ -78,6 +77,7 @@ impl Default for ClientOptions {
             rejections_after_loss: 2,
             event_capacity: 64,
             stable_after: Duration::from_secs(5),
+            request_timeout: Duration::from_secs(3),
         }
     }
 }
@@ -86,9 +86,15 @@ impl Default for ClientOptions {
 #[derive(Debug)]
 pub struct ClientHandle {
     task: JoinHandle<()>,
+    queries: IpcQueries,
 }
 
 impl ClientHandle {
+    /// A way to ask the engine. Requests made once the client has stopped are refused.
+    pub fn queries(&self) -> IpcQueries {
+        self.queries.clone()
+    }
+
     /// Closes the connection and waits until that is done. No further events are sent.
     pub async fn shutdown(mut self) {
         self.task.abort();
@@ -121,13 +127,15 @@ pub(crate) fn spawn_with<C: Connect>(
     options: ClientOptions,
 ) -> (ClientHandle, mpsc::Receiver<ClientEvent>) {
     let (events, receiver) = mpsc::channel(options.event_capacity.max(1));
+    let (asked, mut queries) = mpsc::channel(QUERY_CAPACITY);
     let task = tokio::spawn(async move {
         tokio::select! {
             () = events.closed() => {}
-            () = run(connector, &token, options, &events) => {}
+            () = run(connector, &token, options, &events, &mut queries) => {}
         }
     });
-    (ClientHandle { task }, receiver)
+    let queries = IpcQueries::new(asked);
+    (ClientHandle { task, queries }, receiver)
 }
 
 /// Returns after [`ClientEvent::Stopped`], or once nobody listens.
@@ -136,6 +144,7 @@ async fn run<C: Connect>(
     token: &Token,
     options: ClientOptions,
     events: &mpsc::Sender<ClientEvent>,
+    queries: &mut mpsc::Receiver<Query>,
 ) {
     let mut retry = Retry::new(options, Instant::now());
     let reason = loop {
@@ -154,9 +163,13 @@ async fn run<C: Connect>(
         let wait = match greeted {
             Ok(session) => {
                 let connected_at = Instant::now();
-                let game_id = session.game_id.clone();
-                let connected = ClientEvent::Connected { game_id };
-                if events.send(connected).await.is_err() || !session.forward(events).await {
+                let connected = ClientEvent::Connected {
+                    game_id: session.game_id.clone(),
+                    platform: session.platform.clone(),
+                };
+                if events.send(connected).await.is_err()
+                    || !session.serve(events, queries, &options).await
+                {
                     return;
                 }
                 let lasted = connected_at.elapsed();
@@ -165,24 +178,35 @@ async fn run<C: Connect>(
                 }
                 retry.lost(lasted, Instant::now())
             }
-            Err(failure) => match retry.failed(failure, Instant::now()) {
-                Ok(wait) => wait,
-                Err(reason) => break reason,
-            },
+            Err(failure) => {
+                // Asked while there was no connection: nothing could be sent.
+                if !drain_lost(queries, events).await {
+                    return;
+                }
+                match retry.failed(failure, Instant::now()) {
+                    Ok(wait) => wait,
+                    Err(reason) => break reason,
+                }
+            }
         };
         if !wait.is_zero() {
+            if !drain_lost(queries, events).await {
+                return;
+            }
             sleep(wait).await;
         }
         if let Some(reason) = retry.expired(Instant::now()) {
             break reason;
         }
     };
-    let _ = events.send(ClientEvent::Stopped(reason)).await;
+    if drain_lost(queries, events).await {
+        let _ = events.send(ClientEvent::Stopped(reason)).await;
+    }
 }
 
 #[cfg(test)]
 #[path = "client_test_support.rs"]
-mod support;
+pub(crate) mod support;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]
@@ -195,3 +219,7 @@ mod stop_tests;
 #[cfg(test)]
 #[path = "client_shutdown_tests.rs"]
 mod shutdown_tests;
+
+#[cfg(test)]
+#[path = "client_query_tests.rs"]
+mod query_tests;

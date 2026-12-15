@@ -1,36 +1,59 @@
 //! Every name the HUD puts on, or reads from, the wire and the environment.
 //!
-//! The code uses these constants, and `cargo run -p xtask -- docs-check` compares the tables
-//! with `docs/reference/`. Add a new name here, not as a literal.
+//! The wire names come from `lapis-ipc-types`. The code uses these constants, and
+//! `cargo run -p xtask -- docs-check` compares the tables with `docs/reference/`. Add a new
+//! name here, not as a literal.
 
-/// The only request the HUD sends: the handshake.
-pub const METHOD_HELLO: &str = "hello";
+use lapis_ipc_types::{Method, NotificationMethod};
+
+/// The handshake: the first request on every connection.
+pub const METHOD_HELLO: &str = Method::Hello.as_str();
+/// The quick menu asks for the run's play session (IPC 1.1).
+pub const METHOD_SESSION_INFO: &str = Method::SessionInfo.as_str();
+/// The quick menu asks for the game's achievement counts and recent unlocks (IPC 1.1).
+pub const METHOD_ACHIEVEMENT_SUMMARY: &str = Method::AchievementSummary.as_str();
+/// The quick menu asks for a snapshot of the save (IPC 1.1).
+pub const METHOD_TAKE_SNAPSHOT: &str = Method::TakeSnapshot.as_str();
 /// The engine says an achievement was unlocked.
-pub const NOTIFICATION_ACHIEVEMENT_UNLOCKED: &str = "achievementUnlocked";
+pub const NOTIFICATION_ACHIEVEMENT_UNLOCKED: &str =
+    NotificationMethod::AchievementUnlocked.as_str();
 /// The engine says the game was suspended.
-pub const NOTIFICATION_SUSPENDED: &str = "suspended";
+pub const NOTIFICATION_SUSPENDED: &str = NotificationMethod::Suspended.as_str();
 /// The engine says the game runs again.
-pub const NOTIFICATION_RESUMED: &str = "resumed";
+pub const NOTIFICATION_RESUMED: &str = NotificationMethod::Resumed.as_str();
 /// `hello` refused because the run has too many connections: worth another try.
-pub const ERROR_TOO_MANY_CONNECTIONS: &str = "ipc.tooManyConnections";
-/// `hello` refused because the run is over.
-pub const ERROR_RUN_OVER: &str = "ipc.runOver";
-/// `hello` refused because the engine is shutting down.
+pub const ERROR_TOO_MANY_CONNECTIONS: &str = lapis_ipc_types::TOO_MANY_CONNECTIONS;
+/// `hello` or a query refused because the run is over.
+pub const ERROR_RUN_OVER: &str = lapis_ipc_types::RUN_OVER;
+/// `hello` refused because the engine is shutting down (an engine code, not an `ipc.*` one).
 pub const ERROR_SHUTTING_DOWN: &str = "engine.shuttingDown";
+/// A query refused for going over the run's request budget, or held back by the HUD itself.
+pub const ERROR_RATE_LIMITED: &str = lapis_ipc_types::RATE_LIMITED;
+/// A query the engine doesn't know: it predates IPC 1.1. The code uses
+/// `lapis_ipc_types::METHOD_NOT_FOUND`; this is its name in the docs.
+pub const ERROR_METHOD_NOT_FOUND: &str = "-32601";
 
 /// The methods the HUD sends.
-pub const METHODS_SENT: &[&str] = &[METHOD_HELLO];
+pub const METHODS_SENT: &[&str] = &[
+    METHOD_HELLO,
+    METHOD_SESSION_INFO,
+    METHOD_ACHIEVEMENT_SUMMARY,
+    METHOD_TAKE_SNAPSHOT,
+];
 /// The notifications the HUD acts on.
 pub const NOTIFICATIONS_CONSUMED: &[&str] = &[
     NOTIFICATION_ACHIEVEMENT_UNLOCKED,
     NOTIFICATION_SUSPENDED,
     NOTIFICATION_RESUMED,
 ];
-/// The `error.data.code`s of a `hello` answer the HUD tells apart.
+/// The error codes of `hello` and query answers the HUD tells apart: `error.data.code`s,
+/// and the one JSON-RPC code it acts on.
 pub const ERROR_CODES_HANDLED: &[&str] = &[
     ERROR_TOO_MANY_CONNECTIONS,
     ERROR_RUN_OVER,
     ERROR_SHUTTING_DOWN,
+    ERROR_RATE_LIMITED,
+    ERROR_METHOD_NOT_FOUND,
 ];
 /// The environment variables this crate reads.
 pub const ENV_VARS: &[&str] = &[

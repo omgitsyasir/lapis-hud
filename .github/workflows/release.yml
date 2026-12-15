@@ -1,4 +1,4 @@
-# The lapis-core tag v0.1.0-beta.6 must exist before the first release tag is pushed.
+# The lapis-core tag v0.1.0-beta.7 must exist before the first release tag is pushed.
 name: release
 
 on:
@@ -65,12 +65,12 @@ jobs:
     needs: build
     permissions:
       contents: write
-    uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.6
+    uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.7
     # The reusable job runs in this repo's `release` environment and needs no secret.
     with:
-      # The reusable workflow marks the release a prerelease when the version has a `-` (lapis-core v0.1.0-beta.6).
+      # The reusable workflow marks the release a prerelease when the version has a `-` (lapis-core v0.1.0-beta.7).
       tag: ${{ inputs.tag || github.ref_name }}
       platforms: 'windows linux'
       manifest: 'packaging/lapis-extension.{platform}.json'
       artifact: 'staging-{platform}'
-      core-ref: 'v0.1.0-beta.6'
+      core-ref: 'v0.1.0-beta.7'

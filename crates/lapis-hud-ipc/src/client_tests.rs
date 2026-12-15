@@ -6,12 +6,14 @@ use super::support::*;
 use super::*;
 
 fn unlock(name: &str) -> String {
-    notification("achievementUnlocked", json!({"apiName": name}))
+    let params = json!({"apiName": name, "unlockedAt": "2026-01-02T03:04:05Z"});
+    notification("achievementUnlocked", params)
 }
 
 fn unlocked(name: &str) -> Option<ClientEvent> {
     Some(ClientEvent::AchievementUnlocked(AchievementUnlock {
         api_name: name.into(),
+        unlocked_at: Some("2026-01-02T03:04:05Z".into()),
         ..Default::default()
     }))
 }

@@ -16,7 +16,7 @@ enough, the panel is drawn at a smaller scale.
 | :--- | :--- |
 | The hotkey (`Ctrl+Shift+L` unless [`--menu-hotkey`](configuration.md#--menu-hotkey) or [`LAPIS_HUD_MENU_HOTKEY`](configuration.md#lapis_hud_menu_hotkey) say otherwise) | Opens the menu, or closes it. Each press counts: two quick presses open and close it |
 | Esc | Closes it |
-| Enter | Takes a snapshot, when the engine can (today it can't) |
+| Enter | Takes a snapshot, when the engine can (see the button below) |
 
 Switching to another window (Windows), a lost connection and the end of the run close it too.
 If the menu can't be drawn three times in a row it closes and toasts resume; the log says
@@ -34,35 +34,67 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 
 ## What it shows
 
-| Value | Where it comes from today |
+| Value | Where it comes from |
 | :--- | :--- |
-| Title | The game's id from the answer to `hello` |
-| This session | The HUD's own clock since its first successful `hello` in this run; a reconnect does not restart it. Approximate, in whole minutes (`< 1 min`, `42 min`, `1 h 05 min`); `Not connected` before the first connection |
-| Recent unlocks | The [`achievementUnlocked`](ipc.md#achievementunlocked) notifications seen this run, newest first: 10 kept, 5 shown; one unlocked again moves to the top. `No unlocks yet this session` when there are none |
-| Total playtime | `Unavailable`. TODO (P2-hud-01, contract p2-core-apis): `sessionInfo` |
-| Game name (as the title) | TODO (P2-hud-01, contract p2-core-apis): `sessionInfo` |
-| Progress (unlocked / total, with a bar) | `Unavailable`. TODO (P2-hud-01, contract p2-core-apis): `achievementSummary` |
-| In progress | `Unavailable`. TODO (P2-hud-01, contract p2-core-apis): `achievementSummary` |
-| Take snapshot | A disabled button with `Not available yet`. TODO (P2-hud-01, contract p2-core-apis): `takeSnapshot` |
-| Platform | Not shown. TODO (P2-hud-01, contract p2-core-apis): `platform?` in the answer to `hello` |
+| Title | `gameName` from [`sessionInfo`](ipc.md#sessioninfo), else the game's id from the answer to `hello`; then ` · ` and the game's `platform` from the answer to `hello` when the engine sent one (IPC 1.1). Either alone when only one is known |
+| This session | `playtimeSeconds` from `sessionInfo`; before its first answer, the HUD's own clock since its first successful `hello` in this run (a reconnect does not restart it). In whole minutes (`< 1 min`, `42 min`, `1 h 05 min`); `Not connected` before the first connection |
+| Total playtime | `totalPlaytimeSeconds` from `sessionInfo`, in whole minutes |
+| Progress (unlocked / total, with a bar) | `unlocked` and `total` from [`achievementSummary`](ipc.md#achievementsummary) |
+| Recent unlocks | `recent` from `achievementSummary`; before its first answer, the [`achievementUnlocked`](ipc.md#achievementunlocked) notifications seen this run, newest first: 10 kept, 5 shown; one unlocked again moves to the top. `No unlocks yet this session` when there are none |
+| In progress | `inProgress` from `achievementSummary`; `Nothing in progress` when empty |
+| Take snapshot | [`takeSnapshot`](ipc.md#takesnapshot), on Enter (see below) |
 
-Once the engine answers, its values replace the HUD's own: its playtime, its game name as the
-title and its list of recent unlocks.
+An engine-fed value is drawn as `…` while it is being asked for for the first time on this
+connection, and as `Unavailable` when it can't be had: no engine (`--demo`), an engine before
+IPC 1.1, or a failed query with nothing known before. Once known, a value stays through later
+failures and disconnects: stale beats blank.
+
+The snapshot button:
+
+| State | Drawn as |
+| :--- | :--- |
+| Unavailable (no engine, or one before IPC 1.1) | `Take snapshot`, disabled, with `Unavailable` beside it |
+| Ready | `Take snapshot`, focused |
+| Requested | `Taking snapshot…`, disabled: Enter does nothing until the answer |
+| Scheduled | `Take snapshot`, focused, with `Snapshot scheduled` |
+| Refused | `Take snapshot`, focused, with `Refused: <code>` in the error colour (the code cleaned and cut to 48 characters) |
+| No answer | `Take snapshot`, focused, with `No answer from Lapis` in the error colour (timed out, lost, or not sent) |
+
+## When it asks
+
+`MenuRefresh` (`crates/lapis-hud-ipc/src/refresh.rs`) decides, and `MenuController`
+(`crates/lapis-hud-app/src/menu.rs`) asks:
+
+- Opening the menu asks `sessionInfo` and `achievementSummary`, each unless it was asked in
+  the last 2 s (`REASK_AFTER`), so pressing the hotkey over and over asks once.
+- While the menu stays open, each is asked again every 10 s (`REFRESH_EVERY`). Frames come at
+  least every 100 ms while it is open, and each frame checks.
+- Nothing is asked while the menu is closed, and never a second one of a kind while the first
+  waits for its answer, unless that has taken over 5 s (`STUCK_AFTER`).
+- `takeSnapshot` only on Enter, never two at once.
+- An engine before IPC 1.1 answers `-32601`: all three are then `Unavailable` and nothing is
+  asked again until the next connection.
+- The client's own limits apply on top (a burst of 5, then 1 a second, a cooldown after
+  `ipc.rateLimited`): see [ipc.md](ipc.md#connection-lifecycle).
+- A lost connection closes the menu; the queries waiting are answered as lost first. An
+  answer that arrives after the menu closed only updates the values; it never opens the menu
+  or takes input. The end of the run ends the HUD at once: nothing waits for an answer.
 
 ## The seam for engine data
 
-`lapis-hud-ipc` holds the menu's model, apart from any window (`crates/lapis-hud-ipc/src/menu.rs`):
+`lapis-hud-ipc` holds the menu's model, apart from any window (`crates/lapis-hud-ipc/src/menu.rs`,
+`query.rs`, `refresh.rs`):
 
 - `QuickMenuSource`: says which `MenuRequest`s it `supports` (`SessionInfo`,
-  `AchievementSummary`, `TakeSnapshot { label }`) and sends them without blocking. Today the
-  HUD uses `NoQueries`, which supports none, so nothing is sent and no wire message is new.
-- `MenuAnswer`: what comes back (`SessionInfo`, `AchievementSummary`, `SnapshotScheduled`,
-  `SnapshotFailed`), fed to the HUD as `Msg::MenuAnswer`.
-- `QuickMenu::build`: the values above, from the HUD's state and the answers so far.
+  `AchievementSummary`, `TakeSnapshot { label }`) and sends them without blocking; `request`
+  returns false when it could not even queue one. In companion mode the HUD uses
+  `IpcQueries` (from `ClientHandle::queries()`), which supports all three; `--demo` uses
+  `NoQueries`, which supports none.
+- `MenuAnswer`: what comes back (`SessionInfo`, `AchievementSummary`, `SnapshotScheduled`, or
+  `Failed { kind, failure }` with a `QueryFailure`), as `ClientEvent::MenuAnswer` on the
+  client's own channel.
+- `MenuAnswers` keeps them; `QuickMenu::build` makes the values above from the HUD's state and
+  the answers so far, with `Fetched::{Loading, Known, Unavailable}` for what only the engine
+  knows.
 
-Opening the menu asks for session info and the achievement summary when the source supports
-them. Enter asks for a snapshot once until an answer comes (`Taking snapshot…`, then
-`Snapshot scheduled` or `Snapshot failed`). P2-hud-01 implements `QuickMenuSource` over the
-IPC with `lapis-ipc-types`; the renderer and the presenters do not change. The types for the
-answers (`SessionInfo`, `AchievementSummary`, `InProgress`) are provisional mirrors of the
-drafted contract.
+The renderer and the presenters know nothing of the IPC.

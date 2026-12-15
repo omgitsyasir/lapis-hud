@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use lapis_hud_ipc::{AchievementUnlock, InProgress, SnapshotState};
+use lapis_hud_ipc::{AchievementUnlock, Fetched, InProgress, SnapshotState};
 use tiny_skia::{FillRule, Pixmap, PixmapPaint, Stroke, Transform};
 
 use super::super::text::{clean, Fonts, Weight};
@@ -80,6 +80,12 @@ const NAME: (Weight, f32) = (Weight::SemiBold, theme::TITLE_SIZE);
 const SMALL: (Weight, f32) = (Weight::Regular, theme::MENU_LABEL_SIZE);
 const BUTTON: (Weight, f32) = (Weight::Medium, theme::TITLE_SIZE);
 
+/// What stands for a value still asked for, and for one not to be had.
+pub(super) const LOADING: &str = "\u{2026}";
+pub(super) const UNAVAILABLE: &str = "Unavailable";
+/// The most characters of an engine's refusal code shown.
+const MAX_CODE: usize = 48;
+
 pub(super) fn heading(pen: &mut Pen, text: &str) {
     let font = (Weight::SemiBold, theme::MENU_HEADING_SIZE);
     pen.text(
@@ -100,11 +106,12 @@ pub(super) fn small(pen: &mut Pen, text: &str, weight: Weight, colour: Rgb) {
     pen.advance(theme::MENU_LABEL_LINE);
 }
 
-/// A name on the left and its value on the right; `None` is unavailable.
-pub(super) fn label_value_row(pen: &mut Pen, label: &str, value: Option<&str>) {
+/// A name on the left and its value on the right.
+pub(super) fn label_value_row(pen: &mut Pen, label: &str, value: Fetched<&str>) {
     let (value, colour) = match value {
-        Some(value) => (value, theme::TEXT_SECONDARY),
-        None => ("Unavailable", theme::TEXT_MUTED),
+        Fetched::Known(value) => (value, theme::TEXT_SECONDARY),
+        Fetched::Loading => (LOADING, theme::TEXT_MUTED),
+        Fetched::Unavailable => (UNAVAILABLE, theme::TEXT_MUTED),
     };
     let right = pen.left + pen.width;
     let value_x = right - pen.width_of(value, BODY);
@@ -214,19 +221,25 @@ pub(super) fn in_progress_row(pen: &mut Pen, item: &InProgress) {
     progress_bar(pen, fraction);
 }
 
-/// The one thing Enter does. Returns the button, physical.
-pub(super) fn snapshot_button(pen: &mut Pen, state: SnapshotState) -> Area {
+/// The one thing Enter does, with what came of the last press beside it. Returns the
+/// button, physical.
+pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState) -> Area {
+    const TAKE: &str = "Take snapshot";
     let (label, primary, caption) = match state {
-        SnapshotState::Unavailable => {
-            let caption = ("Not available yet", theme::TEXT_MUTED);
-            ("Take snapshot", false, Some(caption))
-        }
-        SnapshotState::Ready => ("Take snapshot", true, None),
+        SnapshotState::Unavailable => (TAKE, false, Some((UNAVAILABLE.into(), theme::TEXT_MUTED))),
+        SnapshotState::Ready => (TAKE, true, None),
         SnapshotState::Requested => ("Taking snapshot\u{2026}", false, None),
-        SnapshotState::Scheduled => ("Snapshot scheduled", false, None),
-        SnapshotState::Failed => {
-            let caption = ("Snapshot failed", theme::ERROR);
-            ("Take snapshot", false, Some(caption))
+        SnapshotState::Scheduled => {
+            let caption = ("Snapshot scheduled".into(), theme::TEXT_SECONDARY);
+            (TAKE, true, Some(caption))
+        }
+        SnapshotState::Refused { code } => {
+            let code: String = clean(code).chars().take(MAX_CODE).collect();
+            (TAKE, true, Some((format!("Refused: {code}"), theme::ERROR)))
+        }
+        SnapshotState::NoAnswer => {
+            let caption = ("No answer from Lapis".into(), theme::ERROR);
+            (TAKE, true, Some(caption))
         }
     };
     let side = pen.s(theme::BUTTON_SIDE);
@@ -252,7 +265,8 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: SnapshotState) -> Area {
     pen.text(label, BUTTON, text, x + side, theme::BUTTON_HEIGHT);
     if let Some((caption, colour)) = caption {
         let at = x + width + pen.s(theme::ICON_GAP);
-        pen.text(caption, SMALL, colour, at, theme::BUTTON_HEIGHT);
+        let caption = pen.fit(&caption, SMALL, pen.left + pen.width - at);
+        pen.text(&caption, SMALL, colour, at, theme::BUTTON_HEIGHT);
     }
     pen.advance(theme::BUTTON_HEIGHT);
     Area {

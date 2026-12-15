@@ -1,11 +1,12 @@
 # Errors
 
-The HUD sends one request, [`hello`](ipc.md#hello), so the only error codes it acts on are
-those in the answer to `hello`. It reads `error.data.code`
-([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#errors)).
-Any other code, an answer without one (such as `-326xx`), and a connection that closes without
-an answer all count as a refusal. The names are `ERROR_CODES_HANDLED` in
-`crates/lapis-hud-ipc/src/surface.rs`.
+The HUD sends [`hello`](ipc.md#hello) and, for the quick menu, three queries
+([`sessionInfo`](ipc.md#sessioninfo), [`achievementSummary`](ipc.md#achievementsummary),
+[`takeSnapshot`](ipc.md#takesnapshot)), so the error codes it acts on come from the answers to
+`hello` and to queries. It reads `error.data.code`, and of the JSON-RPC codes only `-32601`
+([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#errors)). For `hello`, any other code, an answer without one (such as
+`-326xx`), and a connection that closes without an answer all count as a refusal. The names
+are `ERROR_CODES_HANDLED` in `crates/lapis-hud-ipc/src/surface.rs`.
 
 ## How a failure ends
 
@@ -20,6 +21,25 @@ exit in `crates/lapis-hud-app/src/main.rs` (`finish`). Every stop is logged as
 | `ipc.runOver`, `engine.shuttingDown` | `Over` | No retry | `RunOver` | 0 |
 | Any other code, none, or closed without an answer | `Rejected` | Retried; 3 refusals before any accepted connection, 2 after one was lost | `Rejected` / `RunOver` | 0 |
 | `protocolVersion` is not 1 | `Unsupported` | No retry | `UnsupportedProtocol` | 1, log `the engine speaks another protocol version` |
+
+## How a query failure ends
+
+A query never ends the run by itself: what fails is one value of the quick menu, and what was
+shown before stays (stale beats blank). The `QueryFailure` is in
+`crates/lapis-hud-ipc/src/query.rs`; the mapping from the answer is `rpc.rs`; what the menu
+does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is logged as
+`query <kind> failed: <failure>`; `Unsupported` once per connection, as
+`the engine predates IPC 1.1: quick-menu queries unavailable`.
+
+| What happened | `QueryFailure` | The quick menu |
+| :--- | :--- | :--- |
+| `-32601`: the engine predates IPC 1.1 | `Unsupported` | The three engine-fed values and the snapshot button say `Unavailable`; nothing more is asked until the next connection |
+| `-32000` with `data.code`, such as `ipc.runOver` | `Refused { code }` | Values already known stay; the snapshot button says `Refused: <code>` |
+| `ipc.rateLimited`, from the engine or held back by the HUD | `Refused { code: "ipc.rateLimited" }` | As any refusal; the client sends nothing for 2 s, doubling up to 30 s |
+| Any other error code | `Refused { code: "<number>" }` | As any refusal |
+| No answer within 3 s, or queued that long without a connection | `TimedOut` | Values stay; the snapshot button says `No answer from Lapis` |
+| The connection ended first, there was none, or the queue was full | `Lost` | As `TimedOut`; the menu closes on `Disconnected` anyway |
+| A result of the wrong shape, `scheduled: false`, or a label over 128 bytes | `Unexpected` | As `TimedOut` |
 
 ## Codes
 
@@ -38,7 +58,7 @@ exit in `crates/lapis-hud-app/src/main.rs` (`finish`). Every stop is logged as
 - **Example:**
 
   ```jsonl
-  < {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"ipc.tooManyConnections","data":{"code":"ipc.tooManyConnections"}}}
+  < {"jsonrpc":"2.0","id":0,"error":{"code":-32000,"message":"ipc.tooManyConnections","data":{"code":"ipc.tooManyConnections"}}}
   ```
 
 - **Notes:** `crates/lapis-hud-ipc/src/session.rs` (`handshake`), `reconnect.rs` (`failed`).
@@ -47,17 +67,24 @@ exit in `crates/lapis-hud-app/src/main.rs` (`finish`). Every stop is logged as
 
 - **Since:** 0.1.0
 - **Params:** None.
-- **Result:** The run has ended. The client stops at once, without another attempt.
+- **Result:** The run has ended. In answer to `hello` the client stops at once, without
+  another attempt. In answer to a query (since 0.3.0) the query fails as
+  `Refused { code: "ipc.runOver" }`; the engine then closes the connection, the attempts to
+  reconnect are refused, and the run ends as below.
 - **Errors:** None.
 - **Events:** `ClientEvent::Stopped(StopReason::RunOver)`; the HUD exits 0 at once without
-  waiting for toasts on screen.
+  waiting for toasts on screen. For a query, first
+  `ClientEvent::MenuAnswer(MenuAnswer::Failed { .., failure: Refused { .. } })` and
+  `Disconnected`.
 - **Example:**
 
   ```jsonl
+  < {"jsonrpc":"2.0","id":0,"error":{"code":-32000,"message":"ipc.runOver","data":{"code":"ipc.runOver"}}}
   < {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"ipc.runOver","data":{"code":"ipc.runOver"}}}
   ```
 
-- **Notes:** `crates/lapis-hud-ipc/src/session.rs` (`handshake`), `reconnect.rs` (`failed`).
+- **Notes:** `crates/lapis-hud-ipc/src/session.rs` (`handshake`), `reconnect.rs` (`failed`),
+  `rpc.rs` for a query.
 
 ### `engine.shuttingDown`
 
@@ -71,12 +98,54 @@ exit in `crates/lapis-hud-app/src/main.rs` (`finish`). Every stop is logged as
 - **Example:**
 
   ```jsonl
-  < {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"engine.shuttingDown","data":{"code":"engine.shuttingDown"}}}
+  < {"jsonrpc":"2.0","id":0,"error":{"code":-32000,"message":"engine.shuttingDown","data":{"code":"engine.shuttingDown"}}}
   ```
 
 - **Notes:** An engine code, not one of `ipc.*`
-  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.6/protocol/v1/lapis-ipc.md#errors)).
+  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#errors)).
   `crates/lapis-hud-ipc/src/session.rs` (`handshake`).
+
+### `ipc.rateLimited`
+
+- **Since:** 0.3.0
+- **Params:** None.
+- **Result:** A query went over the run's request budget, which the HUD shares with the game.
+  The query fails as `Refused { code: "ipc.rateLimited" }` and the client holds back every
+  query for a cooldown: 2 s, doubled for each `ipc.rateLimited` in a row up to 30 s, reset by
+  any result. A query asked during the cooldown, or past the HUD's own limit (a burst of 5,
+  then 1 a second), is answered the same way at once, without a line written.
+- **Errors:** None.
+- **Events:** `ClientEvent::MenuAnswer(MenuAnswer::Failed { kind, failure: Refused { .. } })`.
+  The quick menu keeps what it showed; a snapshot button says `Refused: ipc.rateLimited`.
+- **Example:**
+
+  ```jsonl
+  < {"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"ipc.rateLimited","data":{"code":"ipc.rateLimited"}}}
+  ```
+
+- **Notes:** `crates/lapis-hud-ipc/src/rpc.rs` (`Calls::admit`, `Calls::resolve`). The open
+  menu asks two queries every 10 s, far below the 20 a second the run may make.
+
+### `-32601`
+
+- **Since:** 0.3.0
+- **Params:** None.
+- **Result:** JSON-RPC's "method not found", in answer to a query: the engine predates IPC 1.1.
+  As the three queries came together in IPC 1.1, any one answered so marks all three as
+  unsupported, `takeSnapshot` included without ever being sent.
+- **Errors:** None.
+- **Events:** `ClientEvent::MenuAnswer(MenuAnswer::Failed { kind, failure: Unsupported })`.
+  The quick menu says `Unavailable` for total playtime, progress, in progress and the snapshot
+  button, and asks nothing more until the next `Connected`. Toasts, the menu itself and the
+  session clock keep working. Logged once per connection.
+- **Example:**
+
+  ```jsonl
+  < {"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}
+  ```
+
+- **Notes:** Read as `lapis_ipc_types::METHOD_NOT_FOUND`; `ERROR_METHOD_NOT_FOUND` in
+  `surface.rs` is its name here. `crates/lapis-hud-ipc/src/rpc.rs`, `menu.rs`, `refresh.rs`.
 
 ## Exit codes
 
