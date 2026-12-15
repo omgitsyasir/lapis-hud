@@ -12,18 +12,23 @@ use crate::stage::Frame;
 /// Messages taken before drawing again.
 const BATCH: usize = 64;
 
+/// Failed draws of the quick menu in a row before it is closed.
+const MENU_DRAW_TRIES: u32 = 3;
+
 /// Runs until the HUD should end. When every sender is gone it shows what is left and
 /// returns [`Exit::Finished`].
 ///
 /// The window takes input only once the quick menu is on screen, and gives it back before
 /// anything else is drawn after the menu closes. Every end hides the window, which also
-/// gives input back.
+/// gives input back. A quick menu that can't be drawn `MENU_DRAW_TRIES` times in a row is
+/// closed, so that it gives input back and toasts come back.
 pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Receiver<Msg>) -> Exit {
     let epoch = Instant::now();
     let mut shown: Option<Frame> = None;
     let mut failure = String::new();
     let mut open = true;
     let mut interactive = false;
+    let mut menu_failures: u32 = 0;
     loop {
         for event in presenter.pump() {
             let msg = match event {
@@ -36,10 +41,11 @@ pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Rece
                 return exit;
             }
         }
-        if interactive && !app.menu_open() {
-            interactive = false;
-            if let Err(error) = presenter.set_interactive(false) {
-                log::line(&format!("can't close the quick menu cleanly: {error}"));
+        if !app.menu_open() {
+            menu_failures = 0;
+            if interactive {
+                interactive = false;
+                release(presenter);
             }
         }
         app.set_reduced_motion(presenter.surface_info().reduced_motion);
@@ -50,13 +56,27 @@ pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Rece
             }
         } else if shown.as_ref() != Some(&frame) {
             match presenter.present(&frame) {
-                Ok(()) => shown = Some(frame),
-                // Said once, not once a frame.
-                Err(error) if error != failure => {
-                    log::line(&format!("can't draw: {error}"));
+                Ok(()) => {
+                    menu_failures = 0;
+                    shown = Some(frame);
+                }
+                Err(error) => {
+                    if frame.has_menu() {
+                        menu_failures += 1;
+                    }
+                    if menu_failures >= MENU_DRAW_TRIES {
+                        menu_failures = 0;
+                        log::line(&format!("can't draw the quick menu, closing it: {error}"));
+                        app.close_menu();
+                        if std::mem::take(&mut interactive) {
+                            release(presenter);
+                        }
+                    } else if error != failure {
+                        // Said once, not once a frame.
+                        log::line(&format!("can't draw: {error}"));
+                    }
                     failure = error;
                 }
-                Err(_) => {}
             }
         }
         let menu_shown = shown.as_ref().is_some_and(Frame::has_menu);
@@ -90,6 +110,13 @@ pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Rece
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => open = false,
         }
+    }
+}
+
+/// Gives input back after the quick menu has closed.
+fn release<P: Presenter + ?Sized>(presenter: &mut P) {
+    if let Err(error) = presenter.set_interactive(false) {
+        log::line(&format!("can't close the quick menu cleanly: {error}"));
     }
 }
 

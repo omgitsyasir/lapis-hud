@@ -18,8 +18,10 @@ focus or input, save while the user has the quick menu open:
   but the passive one of the quick-menu hotkey. See [`X11Presenter`](presenters.md#x11presenter).
 - **The quick menu (the only exception):** it opens only when the user presses its hotkey.
   Input is captured only while it is open. Esc, the hotkey again, switching to another window
-  (Windows), a lost connection or the end of the run close it, and focus goes back to the
-  window that had it. While it is open toasts are not drawn and keep their time. A hotkey
+  (Windows), a lost connection, the end of the run or a menu that can't be drawn close it. On
+  Windows the window that was in front when it opened is brought back only if the menu is
+  still in front; on X11 the input focus never moves, so keys go back to whichever window has
+  it. While it is open toasts are not drawn and keep their time. A hotkey
   another program holds leaves the menu off. See [quick-menu.md](quick-menu.md).
 
 ## Quick menu and games

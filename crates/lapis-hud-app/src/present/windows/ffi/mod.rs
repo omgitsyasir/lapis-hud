@@ -1,11 +1,13 @@
 //! The only `unsafe` in the workspace: the Win32 calls behind the HUD's window.
 //!
 //! Nothing calls `SetFocus` or `SetActiveWindow`. `SetForegroundWindow` is called only by
-//! `input.rs`, when the user opens the quick menu with its hotkey and to give focus back
-//! when it closes. Otherwise the window is only ever shown without being activated.
+//! `input.rs`, when the user opens the quick menu with its hotkey and, when it closes, to
+//! give the front back if the menu is still in front. Otherwise the window is only ever shown without being activated.
 
 mod input;
 mod monitor;
+
+pub(super) use input::Pumped;
 
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -93,7 +95,7 @@ impl Window {
     }
 
     /// Handles waiting messages and says what they were.
-    pub(super) fn pump(&mut self) -> input::Pumped {
+    pub(super) fn pump(&mut self) -> Pumped {
         let mut message = MSG {
             hwnd: null_mut(),
             message: 0,

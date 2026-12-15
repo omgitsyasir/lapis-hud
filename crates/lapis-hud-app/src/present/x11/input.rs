@@ -141,7 +141,8 @@ pub(super) fn grab_hotkey(
     grabbed
 }
 
-/// What a key press means to the menu. Esc and Enter count only while it has the input.
+/// What a key press means to the menu. Every hotkey press is one toggle, as on Windows. Esc
+/// and Enter count only while it has the input.
 pub(super) fn classify(keys: &Keys, event: &KeyPressEvent, interactive: bool) -> Option<MenuInput> {
     let held = u16::from(event.state) & counted();
     if let Some((code, mods)) = keys.hotkey {

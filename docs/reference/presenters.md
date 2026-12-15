@@ -10,18 +10,21 @@ The trait is `Presenter` in `crates/lapis-hud-app/src/present/mod.rs`:
 | `surface_info()` | `SurfaceInfo { scale, reduced_motion }`: physical pixels per logical one, and whether the user turned animations off |
 | `present(frame)` | Shows a non-empty frame, or returns an error string |
 | `hide()` | Takes the window off screen, and leaves it non-interactive as `set_interactive(false)` does |
-| `set_interactive(bool)` | `true` makes the window take clicks and keys and brings it forward, only once the quick menu is on screen; `false` makes it click-through and non-activating again and gives focus back to the window that had it. An error on `true` closes the menu |
+| `set_interactive(bool)` | `true` makes the window take clicks and keys and brings it forward, only once the quick menu is on screen; `false` makes it click-through and non-activating again; on Windows it gives the front back to the window that had it if ours is still in front, and X11 never moves focus. An error on `true` closes the menu |
 
 `PlatformEvent::SessionEnd` (the user logs off or shuts down) makes the HUD exit 0;
 `PlatformEvent::Lost` (the desktop can't be reached) makes it exit 1 with `the display is gone`;
 `PlatformEvent::Menu(Toggle | Dismiss | Activate)` (the hotkey; Esc or switching away; Enter)
-goes to the quick menu.
+goes to the quick menu. Each hotkey press is one `Menu(Toggle)`.
 
 `present::platform(hotkey)` takes the quick-menu hotkey (`None`: the menu is off) and picks the presenter of the OS (`WindowsPresenter` on Windows,
 `X11Presenter` elsewhere); `--headless` picks `NullPresenter` instead. If the presenter can't be
 made, the HUD logs why and exits 1 before it connects to the engine. If `set_interactive(true)`
 fails the loop logs `can't open the quick menu: <error>` and closes the menu. A `present` error is
-logged once as `can't draw: <error>` (not once a frame) and does not end the HUD. The loop is
+logged once as `can't draw: <error>` (not once a frame) and does not end the HUD. A quick-menu
+frame that fails to draw `MENU_DRAW_TRIES` (3) times in a row is logged as
+`can't draw the quick menu, closing it: <error>`; the menu closes, input is released and toasts
+resume. The loop is
 `crates/lapis-hud-app/src/driver.rs`. Platform behaviour in more depth:
 [platform.md](platform.md).
 
@@ -44,7 +47,7 @@ logged once as `can't draw: <error>` (not once a frame) and does not end the HUD
   and the HUD runs without a menu. Opening the menu: `Windows refused to bring the quick menu
   forward` closes it again.
 - **Events:** `SessionEnd` on `WM_ENDSESSION` (after answering `WM_QUERYENDSESSION` with yes).
-  `Menu(Toggle)` on `WM_HOTKEY`; while the menu has the input, `Menu(Dismiss)` on Esc or on
+  `Menu(Toggle)` once per `WM_HOTKEY` (presses within one poll are not merged); while the menu has the input, `Menu(Dismiss)` on Esc or on
   `WM_ACTIVATE` with `WA_INACTIVE` (the user switched away), and `Menu(Activate)` on Enter.
   Never `Lost`.
 - **Example:**
@@ -87,8 +90,8 @@ logged once as `can't draw: <error>` (not once a frame) and does not end the HUD
   <keys>` (or `no key on this keyboard makes <keys>`, or `can't read the keyboard map: X11:
   ...`) and the HUD runs without a menu; toasts work as usual. Opening
   the menu: `the keyboard is held by another program` closes it again.
-- **Events:** `Lost` when the connection to the X server fails. `Menu(Toggle)` on the hotkey;
-  while the menu has the keyboard, `Menu(Dismiss)` on Escape and `Menu(Activate)` on Return or
+- **Events:** `Lost` when the connection to the X server fails. `Menu(Toggle)` once per
+  hotkey press; while the menu has the keyboard, `Menu(Dismiss)` on Escape and `Menu(Activate)` on Return or
   keypad Enter. Never `SessionEnd` (a signal ends the HUD instead).
 - **Example:**
 

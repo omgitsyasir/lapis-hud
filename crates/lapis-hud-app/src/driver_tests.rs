@@ -18,6 +18,7 @@ enum Call {
     Hide,
     Interactive(bool),
     Refused,
+    MenuFailed,
 }
 
 #[derive(Default)]
@@ -30,6 +31,8 @@ struct Recorder {
     events: VecDeque<Vec<PlatformEvent>>,
     /// Refuses to take input.
     refuses: bool,
+    /// Can't draw the quick menu.
+    menu_fails: bool,
 }
 
 impl Presenter for Recorder {
@@ -49,6 +52,10 @@ impl Presenter for Recorder {
 
     fn present(&mut self, frame: &Frame) -> Result<(), String> {
         assert!(!frame.is_empty(), "asked to draw nothing");
+        if frame.has_menu() && self.menu_fails {
+            self.calls.push(Call::MenuFailed);
+            return Err("broken".into());
+        }
         self.calls.push(match frame.has_menu() {
             true => Call::PresentMenu,
             false => Call::Present(frame.toasts.len()),
@@ -233,4 +240,47 @@ fn the_headless_presenter_opens_the_menu_too() {
     assert!(app.menu_open());
     // Hiding gave input back.
     assert!(!presenter.is_interactive() && !presenter.menu_shown());
+}
+
+#[test]
+fn a_menu_that_cannot_be_drawn_is_closed() {
+    let (sender, inbox) = channel::<Msg>();
+    drop(sender);
+    let mut presenter = Recorder {
+        menu_fails: true,
+        ..scripted(&[&[TOGGLE]])
+    };
+    let mut app = App::default();
+
+    let exit = run(&mut app, &mut presenter, &inbox);
+
+    assert_eq!(exit, Exit::Finished);
+    assert!(!app.menu_open());
+    let tries = usize::try_from(MENU_DRAW_TRIES).unwrap();
+    assert_eq!(presenter.calls.len(), tries);
+    assert!(presenter.calls.iter().all(|call| *call == Call::MenuFailed));
+}
+
+#[test]
+fn toasts_come_back_after_the_menu_fails_to_draw() {
+    let (sender, inbox) = channel();
+    sender.send(unlock()).unwrap();
+    drop(sender);
+    let mut presenter = Recorder {
+        menu_fails: true,
+        ..scripted(&[&[TOGGLE]])
+    };
+    let mut app = App::new(HudOptions {
+        toast_duration: Duration::from_millis(300),
+        ..HudOptions::default()
+    });
+
+    let exit = run(&mut app, &mut presenter, &inbox);
+
+    assert_eq!(exit, Exit::Finished);
+    let tries = usize::try_from(MENU_DRAW_TRIES).unwrap();
+    assert!(presenter.calls[..tries]
+        .iter()
+        .all(|call| *call == Call::MenuFailed));
+    assert_eq!(presenter.calls[tries..], [Call::Present(1), Call::Hide]);
 }

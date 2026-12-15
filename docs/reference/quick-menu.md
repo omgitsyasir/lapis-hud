@@ -14,14 +14,20 @@ enough, the panel is drawn at a smaller scale.
 
 | Key | Does |
 | :--- | :--- |
-| The hotkey (`Ctrl+Shift+L` unless [`--menu-hotkey`](configuration.md#--menu-hotkey) or [`LAPIS_HUD_MENU_HOTKEY`](configuration.md#lapis_hud_menu_hotkey) say otherwise) | Opens the menu, or closes it |
+| The hotkey (`Ctrl+Shift+L` unless [`--menu-hotkey`](configuration.md#--menu-hotkey) or [`LAPIS_HUD_MENU_HOTKEY`](configuration.md#lapis_hud_menu_hotkey) say otherwise) | Opens the menu, or closes it. Each press counts: two quick presses open and close it |
 | Esc | Closes it |
 | Enter | Takes a snapshot, when the engine can (today it can't) |
 
 Switching to another window (Windows), a lost connection and the end of the run close it too.
-The menu takes the keyboard and the mouse only while it is open, and gives focus back to the
-window that had it when it closes; see [platform.md](platform.md#never-taking-focus). Clicks on
-it are swallowed: there is no mouse control yet (TODO).
+If the menu can't be drawn three times in a row it closes and toasts resume; the log says
+`can't draw the quick menu, closing it: <error>`.
+
+The menu takes the keyboard and the mouse only while it is open, and stops taking them when it
+closes. On Windows the window that was in front when it opened is brought back only if the menu
+is still in front: if the user switched elsewhere, focus stays where they put it. On X11 the
+input focus never moves, so keys go back to whichever window has it. See
+[platform.md](platform.md#never-taking-focus). Clicks on it are swallowed: there is no mouse
+control yet (TODO).
 
 While it is open, toasts are not drawn and their time stands still, as while the game is
 suspended; new unlocks show in the menu's list and get their toast once it closes.

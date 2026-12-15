@@ -66,17 +66,27 @@ fn target() -> Result<Target, String> {
     })
 }
 
+/// What the window was told, in order: the session's end, one toggle per hotkey press, Esc
+/// (or switching away), then Enter.
+fn events(pumped: ffi::Pumped) -> Vec<PlatformEvent> {
+    let toggle = PlatformEvent::Menu(MenuInput::Toggle);
+    let toggles = std::iter::repeat_n(toggle, pumped.toggles as usize);
+    let flagged = [
+        (pumped.dismiss, PlatformEvent::Menu(MenuInput::Dismiss)),
+        (pumped.activate, PlatformEvent::Menu(MenuInput::Activate)),
+    ];
+    let flagged = flagged.into_iter().filter(|(happened, _)| *happened);
+    let session_end = pumped.session_ending.then_some(PlatformEvent::SessionEnd);
+    session_end
+        .into_iter()
+        .chain(toggles)
+        .chain(flagged.map(|(_, event)| event))
+        .collect()
+}
+
 impl Presenter for WindowsPresenter {
     fn pump(&mut self) -> Vec<PlatformEvent> {
-        let pumped = self.window.pump();
-        let events = [
-            (pumped.session_ending, PlatformEvent::SessionEnd),
-            (pumped.toggle, PlatformEvent::Menu(MenuInput::Toggle)),
-            (pumped.dismiss, PlatformEvent::Menu(MenuInput::Dismiss)),
-            (pumped.activate, PlatformEvent::Menu(MenuInput::Activate)),
-        ];
-        let happened = events.into_iter().filter(|(happened, _)| *happened);
-        happened.map(|(_, event)| event).collect()
+        events(self.window.pump())
     }
 
     fn surface_info(&self) -> SurfaceInfo {
@@ -132,5 +142,29 @@ impl Presenter for WindowsPresenter {
                 Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_toggle_is_reported() {
+        let toggle = PlatformEvent::Menu(MenuInput::Toggle);
+        let two = ffi::Pumped {
+            toggles: 2,
+            dismiss: true,
+            ..ffi::Pumped::default()
+        };
+        let dismiss = PlatformEvent::Menu(MenuInput::Dismiss);
+        assert_eq!(events(two), [toggle, toggle, dismiss]);
+        assert!(events(ffi::Pumped::default()).is_empty());
+        let ending = ffi::Pumped {
+            session_ending: true,
+            toggles: 1,
+            ..ffi::Pumped::default()
+        };
+        assert_eq!(events(ending), [PlatformEvent::SessionEnd, toggle]);
     }
 }

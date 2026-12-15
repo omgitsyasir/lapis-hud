@@ -3,11 +3,15 @@
 //!
 //! Windows lets a program bring its window to the front only in a few cases. One is that it
 //! received the last input event, which a hotkey registered with `RegisterHotKey` is: the
-//! menu opens in answer to it. Giving the front back to the window that had it is allowed
-//! while our window is the foreground one.
+//! menu opens in answer to it. When the menu closes, the front is given back to the window
+//! that had it only while ours is still the foreground one: if the user has switched
+//! elsewhere, the front stays where they put it.
+//!
+//! Every `WM_HOTKEY` is counted, so two presses between pumps are two toggles. Esc, Enter
+//! and switching away are flags: more of them before a pump mean the same as one.
 
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -29,9 +33,10 @@ pub(in crate::present::windows) const HOTKEY_ID: i32 = 1;
 /// What the window procedure saw, for the next pump. The session's end stays set.
 static PENDING: AtomicU8 = AtomicU8::new(0);
 const SESSION_END: u8 = 1;
-const TOGGLE: u8 = 2;
 const DISMISS: u8 = 4;
 const ACTIVATE: u8 = 8;
+/// Hotkey presses since the last pump, one toggle each.
+static TOGGLES: AtomicU32 = AtomicU32::new(0);
 /// Set only while the quick menu has the input.
 static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -39,7 +44,8 @@ static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Clone, Copy, Default)]
 pub(in crate::present::windows) struct Pumped {
     pub(in crate::present::windows) session_ending: bool,
-    pub(in crate::present::windows) toggle: bool,
+    /// Hotkey presses, one toggle each.
+    pub(in crate::present::windows) toggles: u32,
     pub(in crate::present::windows) dismiss: bool,
     pub(in crate::present::windows) activate: bool,
 }
@@ -49,7 +55,7 @@ pub(super) fn pending() -> Pumped {
     let bits = PENDING.fetch_and(SESSION_END, Ordering::SeqCst);
     Pumped {
         session_ending: bits & SESSION_END != 0,
-        toggle: bits & TOGGLE != 0,
+        toggles: TOGGLES.swap(0, Ordering::SeqCst),
         dismiss: bits & DISMISS != 0,
         activate: bits & ACTIVATE != 0,
     }
@@ -57,6 +63,11 @@ pub(super) fn pending() -> Pumped {
 
 fn note(bit: u8) {
     PENDING.fetch_or(bit, Ordering::SeqCst);
+}
+
+/// Counts a hotkey press. Wraps rather than panics, which no one can press that often.
+fn note_hotkey() {
+    TOGGLES.fetch_add(1, Ordering::SeqCst);
 }
 
 pub(super) unsafe extern "system" fn procedure(
@@ -72,7 +83,7 @@ pub(super) unsafe extern "system" fn procedure(
         WM_NCHITTEST if interactive => HTCLIENT as LRESULT,
         WM_NCHITTEST => HTTRANSPARENT as LRESULT,
         WM_HOTKEY if wparam == HOTKEY_ID as WPARAM => {
-            note(TOGGLE);
+            note_hotkey();
             0
         }
         WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_ESCAPE) => {
@@ -187,5 +198,25 @@ impl Window {
             let after: HWND = null_mut();
             SetWindowPos(self.handle, after, 0, 0, 0, 0, flags);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One test, as the counts are shared by the whole process.
+    #[test]
+    fn every_hotkey_press_is_a_toggle_and_the_session_end_stays() {
+        note_hotkey();
+        note_hotkey();
+        note(SESSION_END);
+        let first = pending();
+        assert_eq!(first.toggles, 2);
+        assert!(first.session_ending);
+        let second = pending();
+        assert_eq!(second.toggles, 0);
+        assert!(second.session_ending);
+        assert!(!second.dismiss && !second.activate);
     }
 }

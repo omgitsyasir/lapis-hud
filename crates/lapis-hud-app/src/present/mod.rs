@@ -32,7 +32,8 @@ pub struct SurfaceInfo {
 }
 
 pub trait Presenter {
-    /// Deals with what the desktop has to say. Call often.
+    /// Deals with what the desktop has to say. Call often. Each press of the quick-menu
+    /// hotkey is one `Menu(Toggle)`.
     fn pump(&mut self) -> Vec<PlatformEvent>;
 
     fn surface_info(&self) -> SurfaceInfo;
@@ -43,8 +44,10 @@ pub trait Presenter {
     /// Hides the window. Also leaves it non-interactive, as `set_interactive(false)` does.
     fn hide(&mut self);
 
-    /// Captures input (true) only while the quick menu is up; false gives focus back to the
-    /// window that had it and makes the window click-through and non-activating again.
+    /// Captures input (true) only while the quick menu is up. False makes the window
+    /// click-through and non-activating again. On Windows it also gives the front back to
+    /// the window that was in front when the menu opened, only if ours is still in front and
+    /// that window still exists; on X11 the input focus is never moved.
     fn set_interactive(&mut self, interactive: bool) -> Result<(), String>;
 }
 
