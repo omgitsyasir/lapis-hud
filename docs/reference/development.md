@@ -6,7 +6,7 @@ Not entry-checked by `just docs-check`.
 
 | Command | Does |
 | :--- | :--- |
-| `just verify` | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (what CI requires) |
+| `just verify` | `cargo fetch --locked` (every platform's packages, since the fixture tests read `cargo metadata --offline`), `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (what CI requires) |
 | `just docs-check` | Checks `docs/reference/` against the code (see [README.md](README.md#checking)); a required CI job |
 | `just stage <platform>` | Builds and stages the release tree for `windows` or `linux` (host platform only) under `target/staging/<platform>` |
 | `just package <platform>` | Stages, then packs and verifies `dist/lapis-extension-<platform>.zip` (needs `lapis-extpack`: `LAPIS_EXTPACK` or `PATH`) |
