@@ -3,6 +3,8 @@
 
 pub mod geometry;
 pub mod null;
+#[cfg(any(unix, test))]
+mod repeat;
 #[cfg(windows)]
 pub mod windows;
 #[cfg(unix)]
@@ -19,7 +21,8 @@ pub enum PlatformEvent {
     SessionEnd,
     /// The desktop can't be reached any more.
     Lost,
-    /// The quick-menu hotkey, Esc, Enter, or switching away from the open menu.
+    /// A new press of the quick-menu hotkey, Esc or Enter (never key auto-repeat), or
+    /// switching away from the open menu.
     Menu(MenuInput),
 }
 
@@ -32,8 +35,9 @@ pub struct SurfaceInfo {
 }
 
 pub trait Presenter {
-    /// Deals with what the desktop has to say. Call often. Each press of the quick-menu
-    /// hotkey is one `Menu(Toggle)`.
+    /// Deals with what the desktop has to say. Call often. Each new press of the quick-menu
+    /// hotkey is one `Menu(Toggle)`; key auto-repeat is ignored, so holding a key gives one
+    /// event.
     fn pump(&mut self) -> Vec<PlatformEvent>;
 
     fn surface_info(&self) -> SurfaceInfo;

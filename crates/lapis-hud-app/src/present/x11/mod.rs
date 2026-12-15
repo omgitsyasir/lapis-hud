@@ -17,6 +17,7 @@ mod screen;
 mod setup;
 
 use super::geometry::{bgra, flatten, placement, screen_size, Bounds};
+use super::repeat::Repeats;
 use super::{PlatformEvent, Presenter, SurfaceInfo};
 use crate::hotkey::Hotkey;
 use crate::log;
@@ -52,6 +53,8 @@ pub struct X11Presenter {
     shown: Option<Target>,
     picture: Option<Picture>,
     keys: input::Keys,
+    /// Tells key auto-repeat from new presses.
+    repeats: Repeats,
     /// Whether the quick menu has the input.
     interactive: bool,
 }
@@ -98,6 +101,7 @@ impl X11Presenter {
             shown: None,
             picture: None,
             keys,
+            repeats: Repeats::default(),
             interactive: false,
             connection,
         })
@@ -179,12 +183,17 @@ impl Presenter for X11Presenter {
                     }
                 }
                 Ok(Some(Event::KeyPress(key))) => {
-                    let input = input::classify(&self.keys, &key, self.interactive);
-                    events.extend(input.map(PlatformEvent::Menu));
+                    let pressed =
+                        input::pressed(&self.keys, &mut self.repeats, &key, self.interactive);
+                    events.extend(pressed.map(PlatformEvent::Menu));
                 }
+                Ok(Some(Event::KeyRelease(key))) => self.repeats.release(key.detail, key.time),
                 Ok(Some(Event::Error(error))) => log::line(&format!("X11 error: {error:?}")),
                 Ok(Some(_)) => {}
-                Ok(None) => return events,
+                Ok(None) => {
+                    input::settle(&self.connection, &self.keys, &mut self.repeats);
+                    return events;
+                }
                 Err(_) => return vec![PlatformEvent::Lost],
             }
         }
@@ -283,7 +292,7 @@ impl Presenter for X11Presenter {
                 self.interactive = captured.is_ok();
                 captured
             }
-            false => input::release(&self.connection, self.window),
+            false => input::give_back(&self.connection, self.window, &self.keys, &mut self.repeats),
         }
     }
 }

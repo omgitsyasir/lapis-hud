@@ -7,8 +7,11 @@
 //! that had it only while ours is still the foreground one: if the user has switched
 //! elsewhere, the front stays where they put it.
 //!
-//! Every `WM_HOTKEY` is counted, so two presses between pumps are two toggles. Esc, Enter
-//! and switching away are flags: more of them before a pump mean the same as one.
+//! Every `WM_HOTKEY` is counted, so two presses between pumps are two toggles; the hotkey is
+//! registered with `MOD_NOREPEAT`, so holding it is one press. Esc and Enter count only on a
+//! new press (`lParam` bit 30 clear): key auto-repeat is ignored, so a key already held when
+//! the menu opens does nothing until it is pressed again. Esc, Enter and switching away are
+//! flags: more of them before a pump mean the same as one.
 
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
@@ -26,6 +29,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{failure, Window, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT};
+use crate::present::windows::keys::repeated;
 
 /// The id of the one hotkey, in `WM_HOTKEY`'s `wparam`.
 pub(in crate::present::windows) const HOTKEY_ID: i32 = 1;
@@ -86,11 +90,11 @@ pub(super) unsafe extern "system" fn procedure(
             note_hotkey();
             0
         }
-        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_ESCAPE) => {
+        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_ESCAPE) && !repeated(lparam) => {
             note(DISMISS);
             0
         }
-        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_RETURN) => {
+        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_RETURN) && !repeated(lparam) => {
             note(ACTIVATE);
             0
         }

@@ -14,9 +14,9 @@ enough, the panel is drawn at a smaller scale.
 
 | Key | Does |
 | :--- | :--- |
-| The hotkey (`Ctrl+Shift+L` unless [`--menu-hotkey`](configuration.md#--menu-hotkey) or [`LAPIS_HUD_MENU_HOTKEY`](configuration.md#lapis_hud_menu_hotkey) say otherwise) | Opens the menu, or closes it. Each press counts: two quick presses open and close it |
+| The hotkey (`Ctrl+Shift+L` unless [`--menu-hotkey`](configuration.md#--menu-hotkey) or [`LAPIS_HUD_MENU_HOTKEY`](configuration.md#lapis_hud_menu_hotkey) say otherwise) | Opens the menu, or closes it. Each press counts: two quick presses open and close it. Holding it does not repeat: one toggle per press |
 | Esc | Closes it |
-| Enter | Takes a snapshot, when the engine can (see the button below) |
+| Enter | Takes a snapshot, when the engine can (see the button below). Holding it takes one: key auto-repeat is ignored, so release and press it again for another. Enter already held when the menu opens does nothing until pressed again |
 
 Switching to another window (Windows), a lost connection and the end of the run close it too.
 If the menu can't be drawn three times in a row it closes and toasts resume; the log says
@@ -71,7 +71,7 @@ The snapshot button:
   least every 100 ms while it is open, and each frame checks.
 - Nothing is asked while the menu is closed, and never a second one of a kind while the first
   waits for its answer, unless that has taken over 5 s (`STUCK_AFTER`).
-- `takeSnapshot` only on Enter, never two at once.
+- `takeSnapshot` only on a new press of Enter (not key auto-repeat), never two at once.
 - An engine before IPC 1.1 answers `-32601`: all three are then `Unavailable` and nothing is
   asked again until the next connection.
 - The client's own limits apply on top (a burst of 5, then 1 a second, a cooldown after

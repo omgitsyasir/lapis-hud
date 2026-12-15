@@ -48,7 +48,9 @@ resume. The loop is
   forward` closes it again.
 - **Events:** `SessionEnd` on `WM_ENDSESSION` (after answering `WM_QUERYENDSESSION` with yes).
   `Menu(Toggle)` once per `WM_HOTKEY` (presses within one poll are not merged); while the menu has the input, `Menu(Dismiss)` on Esc or on
-  `WM_ACTIVATE` with `WA_INACTIVE` (the user switched away), and `Menu(Activate)` on Enter.
+  `WM_ACTIVATE` with `WA_INACTIVE` (the user switched away), and `Menu(Activate)` on Enter. Esc
+  and Enter count only on a new press (`WM_KEYDOWN` with bit 30 of `lParam` clear): auto-repeat
+  is ignored. The hotkey is registered with `MOD_NOREPEAT`, so holding it is one press.
   Never `Lost`.
 - **Example:**
 
@@ -67,7 +69,7 @@ resume. The loop is
   the window that had it, if ours is still in front. Nothing calls `SetFocus` or
   `SetActiveWindow`. All `unsafe` is in the one audited module tree
   `crates/lapis-hud-app/src/present/windows/ffi/` (`mod.rs`, `input.rs`, `monitor.rs`); the
-  rest is `present/windows/mod.rs` and `keys.rs`.
+  rest is `present/windows/mod.rs` and `keys.rs`, which also tells auto-repeat.
 
 ### `X11Presenter`
 
@@ -92,7 +94,10 @@ resume. The loop is
   the menu: `the keyboard is held by another program` closes it again.
 - **Events:** `Lost` when the connection to the X server fails. `Menu(Toggle)` once per
   hotkey press; while the menu has the keyboard, `Menu(Dismiss)` on Escape and `Menu(Activate)` on Return or
-  keypad Enter. Never `SessionEnd` (a signal ends the HUD instead).
+  keypad Enter, each only on a new press: an auto-repeated press (a `KeyRelease` and
+  `KeyPress` of the same key with the same timestamp) is ignored, and if the hotkey closed the
+  menu and is still held, its next press is ignored too (one `QueryKeymap` when the keyboard
+  is given back, and at the end of each pump while that key stays down). Never `SessionEnd` (a signal ends the HUD instead).
 - **Example:**
 
   ```text
@@ -106,7 +111,7 @@ resume. The loop is
   grabbed; on close the grab is released and the empty input region is set again and checked.
   The input focus is never set, so releasing the grab gives the keys back to the game. The
   pointer is never grabbed. `crates/lapis-hud-app/src/present/x11/mod.rs`, `input.rs`,
-  `screen.rs` and `setup.rs`.
+  `screen.rs` and `setup.rs`; auto-repeat is told in `present/repeat.rs`.
 
 ### `NullPresenter`
 

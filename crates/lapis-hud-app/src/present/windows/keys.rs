@@ -40,6 +40,12 @@ pub(super) fn modifiers(modifiers: Modifiers) -> u32 {
         .fold(0, |all, (_, flag)| all | flag)
 }
 
+/// `WM_KEYDOWN`'s previous key state, bit 30 of `lParam`: the key was already down, so this
+/// is auto-repeat.
+pub(super) fn repeated(lparam: isize) -> bool {
+    lparam & (1 << 30) != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +65,13 @@ mod tests {
     fn the_default_is_ctrl_and_shift() {
         let flags = modifiers(default_hotkey().modifiers);
         assert_eq!(flags, MOD_CONTROL | MOD_SHIFT);
+    }
+
+    #[test]
+    fn auto_repeat_is_told_from_a_new_press() {
+        assert!(!repeated(0x001C_0001));
+        assert!(repeated(0x401C_0001));
+        assert!(!repeated(0));
+        assert!(repeated((0xC01C_0001_u32 as i32) as isize));
     }
 }

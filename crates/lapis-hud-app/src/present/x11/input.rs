@@ -1,6 +1,10 @@
 //! The quick menu's keys: a passive grab of the hotkey on the root window, and an active
 //! keyboard grab only while the menu is open.
 //!
+//! Key auto-repeat is filtered before [`classify`], by pairing each press with the release
+//! before it, and by holding the hotkey if it is still down when the keyboard is given back
+//! (see `present::repeat`).
+//!
 //! Nothing here sets the input focus. An active grab does not move it, so releasing the
 //! grab gives the keys back to the window that had them, the game's.
 
@@ -16,7 +20,9 @@ use x11rb::CURRENT_TIME;
 
 use super::said;
 use crate::hotkey::{Hotkey, Key, Modifiers};
+use crate::log;
 use crate::menu::MenuInput;
+use crate::present::repeat::{is_down, Repeats};
 
 const XK_ESCAPE: u32 = 0xff1b;
 const XK_RETURN: u32 = 0xff0d;
@@ -141,8 +147,9 @@ pub(super) fn grab_hotkey(
     grabbed
 }
 
-/// What a key press means to the menu. Every hotkey press is one toggle, as on Windows. Esc
-/// and Enter count only while it has the input.
+/// What a new key press means to the menu. Every new hotkey press is one toggle, as on
+/// Windows. Esc and Enter count only while it has the input. Auto-repeat is filtered out
+/// before this, by [`pressed`].
 pub(super) fn classify(keys: &Keys, event: &KeyPressEvent, interactive: bool) -> Option<MenuInput> {
     let held = u16::from(event.state) & counted();
     if let Some((code, mods)) = keys.hotkey {
@@ -159,6 +166,52 @@ pub(super) fn classify(keys: &Keys, event: &KeyPressEvent, interactive: bool) ->
     keys.enter
         .contains(&event.detail)
         .then_some(MenuInput::Activate)
+}
+
+/// What a key press means to the menu, or nothing if it is auto-repeat. Every press goes
+/// through `repeats`, even ones the menu ignores, so pairs stay in step.
+pub(super) fn pressed(
+    keys: &Keys,
+    repeats: &mut Repeats,
+    event: &KeyPressEvent,
+    interactive: bool,
+) -> Option<MenuInput> {
+    repeats
+        .press(event.detail, event.time)
+        .then(|| classify(keys, event, interactive))
+        .flatten()
+}
+
+/// The hotkey's keycode if it is down now: one `QueryKeymap`, none without a hotkey.
+pub(super) fn hotkey_down(
+    connection: &RustConnection,
+    keys: &Keys,
+) -> Result<Option<Keycode>, String> {
+    let Some((code, _)) = keys.hotkey else {
+        return Ok(None);
+    };
+    let reply = connection
+        .query_keymap()
+        .map_err(said)?
+        .reply()
+        .map_err(said)?;
+    Ok(is_down(&reply.keys, code).then_some(code))
+}
+
+/// At the end of a pump, while the hotkey is held from closing the menu: lets go of it once
+/// it is found up. Fails open: an error lets go too, as the worst is one reopen.
+pub(super) fn settle(connection: &RustConnection, keys: &Keys, repeats: &mut Repeats) {
+    if repeats.held().is_none() {
+        return;
+    }
+    match hotkey_down(connection, keys) {
+        Ok(Some(_)) => {}
+        Ok(None) => repeats.let_go(),
+        Err(error) => {
+            log::line(&error);
+            repeats.let_go();
+        }
+    }
 }
 
 /// Lets the window take clicks and grabs the keyboard for it.
@@ -182,6 +235,18 @@ pub(super) fn capture(connection: &RustConnection, window: Window) -> Result<(),
             Err("the keyboard is held by another program".into())
         }
     }
+}
+
+/// Notes whether the hotkey is still down, so its next press is taken as a repeat, then
+/// [`release`]s.
+pub(super) fn give_back(
+    connection: &RustConnection,
+    window: Window,
+    keys: &Keys,
+    repeats: &mut Repeats,
+) -> Result<(), String> {
+    repeats.hold(hotkey_down(connection, keys).unwrap_or(None));
+    release(connection, window)
 }
 
 /// Gives the keyboard back and empties the window's input region again, checked: a window
