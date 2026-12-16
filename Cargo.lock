@@ -223,7 +223,7 @@ dependencies = [
 [[package]]
 name = "lapis-ipc-types"
 version = "0.1.0-beta.9"
-source = "git+https://github.com/omgitsyasir/lapis-core?tag=v0.1.0-beta.9#9e2bece1f988aa8109da29ecbc021506a91f43ef"
+source = "git+https://github.com/omgitsyasir/lapis-core?rev=c778ca9097a85b2817578a26a18c829c4971c279#c778ca9097a85b2817578a26a18c829c4971c279"
 dependencies = [
  "serde",
  "serde_json",

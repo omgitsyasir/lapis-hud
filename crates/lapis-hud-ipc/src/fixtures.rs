@@ -7,7 +7,7 @@ use std::process::Command;
 use serde_json::Value;
 
 /// Fewer means the wrong folder, or a broken checkout.
-const AT_LEAST: usize = 30;
+const AT_LEAST: usize = 43;
 
 /// `protocol/v1/fixtures/ipc` beside the `lapis-ipc-types` that Cargo.lock names.
 fn folder() -> PathBuf {

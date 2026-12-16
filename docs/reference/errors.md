@@ -162,9 +162,9 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
   < {"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"run.invalidAttribute","data":{"code":"run.invalidAttribute","paths":["/key"]}}}
   ```
 
-- **Notes:** `ERROR_INVALID_ATTRIBUTE` in `surface.rs`, written by hand in
-  `crates/lapis-hud-ipc/src/attributes_wire.rs` until `lapis-ipc-types` has it;
-  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`).
+- **Notes:** `ERROR_INVALID_ATTRIBUTE` in `surface.rs` is `RUN_INVALID_ATTRIBUTE` of
+  `lapis-ipc-types`; `data.paths` is read by its `ErrorData` and ignored.
+  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`). Spec: [errors](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#errors).
 
 ### `-32601`
 

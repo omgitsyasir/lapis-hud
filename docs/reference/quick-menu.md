@@ -45,7 +45,7 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 | In progress | `inProgress` from `achievementSummary`; `Nothing in progress` when empty |
 | Play privately (this session) | The run attribute `private`, from `attributes` in `sessionInfo`, [`runAttributesChanged`](ipc.md#runattributeschanged) or the answer to [`setRunAttribute`](ipc.md#setrunattribute); only `"true"` is on. Shown only from IPC 1.3 (see [the private switch](#the-private-switch)) |
 | Take snapshot | [`takeSnapshot`](ipc.md#takesnapshot), on Enter (see below) |
-| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, in the Session section under Total playtime: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one only on a change), and kept through reconnects. The value is cleaned and shortened with an ellipsis to fit beside its label |
+| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, in the Session section under Total playtime: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one on a change; since IPC 1.3 it also tells the current state right after the connection when it is syncing, error or offline, so the row can show from the start), and kept through reconnects. The value is cleaned and shortened with an ellipsis to fit beside its label |
 
 An engine-fed value is drawn as `…` while it is being asked for for the first time on this
 connection, and as `Unavailable` when it can't be had: no engine (`--demo`), an engine before
@@ -80,14 +80,14 @@ switch is shown whenever the engine has run attributes. The words are the app's
 | :--- | :--- |
 | Hidden | No row: no engine (`--demo`), an engine whose `hello` had no `protocolMinor` of 3 or more, one that answered `-32601` to `setRunAttribute` (until the next connection), or not connected |
 | Loading | Off, dimmed, with `…`: `sessionInfo` not answered yet on this connection |
-| Unavailable | Off, dimmed, with `Unavailable`: `sessionInfo` failed or had no `attributes`, and no `runAttributesChanged` came |
+| Unavailable | Off, dimmed, with `Unavailable`: `sessionInfo` failed, had no `attributes` or had malformed ones (the answer is then `Unexpected`), and no `runAttributesChanged` came |
 | Off | Off (`bg-active` track, `text-primary` thumb at the left) |
 | On | On (`accent` track, `accent-fg` thumb at the right) |
 | Updating… | The value last read, dimmed, with `Updating…`: Enter and Space do nothing until the answer |
 | Refused | The value last read, with `Refused: <code>` in the error colour (cleaned, cut to 48 characters) |
 | No answer | The value last read, with `No answer from Lapis` in the error colour (timed out, lost, an unexpected answer, or not sent) |
 
-A dimmed switch can't be flipped and never shows the focus ring. The value is only what the
+A dimmed switch can't be flipped; focused, it shows the focus ring dimmed like the rest of it. The value is only what the
 engine said on the current connection: it is forgotten on every reconnect and read again, so
 a value left from an earlier engine never decides which way a press flips it; a flip still
 waiting when the connection ends shows `No answer from Lapis`.

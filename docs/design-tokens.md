@@ -111,7 +111,8 @@ linear. With reduced motion on, every transition and animation is off.
   there is one, a 12 caption (`text-muted`, or the error colour for a refusal or no answer).
   Disabled is drawn as every colour mixed 50% over `bg-elevated` (the panel is opaque, so it
   looks as the launcher's opacity 0.5). The focused item (the switch or the snapshot button,
-  moved with Up/Down) gets the §4 focus outline, without the glow. No thumb animation in v1:
+  moved with Up/Down) gets the §4 focus outline, without the glow; on a disabled switch the
+  outline is dimmed like the rest. No thumb animation in v1:
   the menu redraws at its 100 ms idle pace, so the thumb jumps, as with reduced motion.
 
 ## 7. Not covered in v1

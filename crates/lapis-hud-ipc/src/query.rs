@@ -21,7 +21,8 @@ pub struct SessionInfo {
     /// Every device's total, this session included.
     pub total_playtime: Duration,
     pub game_name: Option<String>,
-    /// The run's attributes (IPC 1.3); `None` when the member is absent or malformed.
+    /// The run's attributes (IPC 1.3); `None` when the member is absent or `null` (an engine
+    /// below 1.3). A malformed one makes the whole answer unexpected.
     pub attributes: Option<RunAttributes>,
 }
 
@@ -124,13 +125,13 @@ impl fmt::Display for QueryFailure {
 }
 
 impl SessionInfo {
-    pub(crate) fn from_wire(result: SessionInfoResult, attributes: Option<RunAttributes>) -> Self {
+    pub(crate) fn from_wire(result: SessionInfoResult) -> Self {
         Self {
             started_at: result.started_at,
             playtime: Duration::from_secs(result.playtime_seconds),
             total_playtime: Duration::from_secs(result.total_playtime_seconds),
             game_name: filled(result.game_name),
-            attributes,
+            attributes: result.attributes.map(RunAttributes::from_map),
         }
     }
 }

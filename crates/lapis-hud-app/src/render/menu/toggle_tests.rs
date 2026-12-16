@@ -130,7 +130,7 @@ fn the_focus_ring_moves_from_the_button_to_the_switch() {
 }
 
 #[test]
-fn a_switch_that_cannot_be_flipped_is_dimmed_and_unfocused() {
+fn a_switch_that_cannot_be_flipped_is_dimmed() {
     let cases = [
         switch(Fetched::Loading, SwitchState::Ready),
         switch(Fetched::Unavailable, SwitchState::Ready),
@@ -145,6 +145,30 @@ fn a_switch_that_cannot_be_flipped_is_dimmed_and_unfocused() {
         let area = drawn.toggle.unwrap();
         let ring = (area.x - 6, y - 1, area.x - 1, y + 1);
         assert!(!any_near(&drawn.pixmap, ring, theme::ACCENT), "{case:?}");
+    }
+}
+
+#[test]
+fn a_focused_switch_that_cannot_be_flipped_has_a_dimmed_ring() {
+    let cases = [
+        switch(Fetched::Loading, SwitchState::Ready),
+        switch(Fetched::Unavailable, SwitchState::Ready),
+        switch(Fetched::Known(false), SwitchState::Requested),
+    ];
+    for scale in [1.0, 1.5] {
+        for case in &cases {
+            let ring_of = |focus| {
+                let drawn = drawn(&view(case.clone(), focus), scale);
+                let area = drawn.toggle.unwrap();
+                let y = area.y + area.height as i32 / 2;
+                let ring = (area.x - (6.0 * scale) as i32, y - 1, area.x - 1, y + 1);
+                let has = |colour| any_near(&drawn.pixmap, ring, colour);
+                (has(dim(theme::ACCENT)), has(theme::ACCENT))
+            };
+            let what = format!("{case:?} at {scale}");
+            assert_eq!(ring_of(MenuItem::Private), (true, false), "{what}");
+            assert_eq!(ring_of(MenuItem::Snapshot), (false, false), "{what}");
+        }
     }
 }
 

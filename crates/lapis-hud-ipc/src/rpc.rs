@@ -8,13 +8,13 @@
 use std::time::Duration;
 
 use lapis_ipc_types::{
-    AchievementSummaryResult, ErrorObject, ScheduledResult, SessionInfoResult, METHOD_NOT_FOUND,
-    RATE_LIMITED, REFUSED,
+    AchievementSummaryResult, ErrorObject, ScheduledResult, SessionInfoResult,
+    SetRunAttributeResult, ATTRIBUTE_REQUESTS_PER_SECOND, METHOD_NOT_FOUND, RATE_LIMITED, REFUSED,
 };
 use serde_json::Value;
 use tokio::time::Instant;
 
-use crate::attributes_wire;
+use crate::attributes::RunAttributes;
 use crate::query::{AchievementSummary, MenuAnswer, MenuRequestKind, QueryFailure, SessionInfo};
 
 /// Queries that may be sent at once before the pace drops to one per [`REFILL`].
@@ -25,9 +25,10 @@ pub(crate) const MAX_IN_FLIGHT: usize = 8;
 /// The pause after an `ipc.rateLimited`, doubled for each one in a row up to the longest.
 pub(crate) const COOLDOWN_FIRST: Duration = Duration::from_secs(2);
 pub(crate) const COOLDOWN_LONGEST: Duration = Duration::from_secs(30);
-/// The least time between two `setRunAttribute`s sent: 100 ms, so at most 10 a second.
+/// The least time between two `setRunAttribute`s sent: 100 ms, so at most 10 a second, the
+/// engine's own cap per connection, on top of the run budget.
 pub(crate) const SET_GAP: Duration =
-    Duration::from_millis(1000 / attributes_wire::MAX_SETS_PER_SECOND as u64);
+    Duration::from_millis(1000 / ATTRIBUTE_REQUESTS_PER_SECOND as u64);
 
 /// What to do with a query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,12 +185,10 @@ pub(crate) fn failed(kind: MenuRequestKind, failure: QueryFailure) -> MenuAnswer
 fn answer(kind: MenuRequestKind, result: Value) -> MenuAnswer {
     let unexpected = failed(kind, QueryFailure::Unexpected);
     match kind {
-        MenuRequestKind::SessionInfo => {
-            let attributes = attributes_wire::attributes_of(&result);
-            serde_json::from_value::<SessionInfoResult>(result).map_or(unexpected, |result| {
-                MenuAnswer::SessionInfo(SessionInfo::from_wire(result, attributes))
-            })
-        }
+        MenuRequestKind::SessionInfo => serde_json::from_value::<SessionInfoResult>(result)
+            .map_or(unexpected, |result| {
+                MenuAnswer::SessionInfo(SessionInfo::from_wire(result))
+            }),
         MenuRequestKind::AchievementSummary => {
             serde_json::from_value::<AchievementSummaryResult>(result)
                 .map_or(unexpected, |result| {
@@ -200,9 +199,10 @@ fn answer(kind: MenuRequestKind, result: Value) -> MenuAnswer {
             Ok(ScheduledResult { scheduled: true }) => MenuAnswer::SnapshotScheduled,
             _ => unexpected,
         },
-        MenuRequestKind::SetRunAttribute => {
-            attributes_wire::attributes_of(&result).map_or(unexpected, MenuAnswer::RunAttributes)
-        }
+        MenuRequestKind::SetRunAttribute => serde_json::from_value::<SetRunAttributeResult>(result)
+            .map_or(unexpected, |result| {
+                MenuAnswer::RunAttributes(RunAttributes::from_map(result.attributes))
+            }),
     }
 }
 

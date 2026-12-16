@@ -9,16 +9,17 @@ wire format lives once in `lapis-core` and is linked, not copied:
 [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
 [methods added in IPC 1.1](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#methods-added-in-ipc-11),
 [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
+[run attributes added in IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#run-attributes-added-in-ipc-13),
+[sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#sync-state-on-arrival),
 [limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#limits),
 [reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)).
 This page says what the HUD itself sends, reads and does. The names are the tables in
 `crates/lapis-hud-ipc/src/surface.rs`; every message is read and written through the serde
 types of `lapis-ipc-types` (`crates/lapis-hud-ipc/src/wire.rs`), and the conformance tests
-check both directions against core's fixtures. The exception, until `lapis-ipc-types` has
-them, is IPC 1.3's run attributes ([`setRunAttribute`](#setrunattribute),
-[`runAttributesChanged`](#runattributeschanged), `hello`'s `protocolMinor` and
-`sessionInfo`'s `attributes`): their shapes are written by hand in one module,
-`crates/lapis-hud-ipc/src/attributes_wire.rs`, and core has no fixtures for them yet.
+check both directions against core's fixtures. IPC 1.3's shapes
+([`setRunAttribute`](#setrunattribute), [`runAttributesChanged`](#runattributeschanged),
+`hello`'s `protocolMinor` and `sessionInfo`'s `attributes`) come from `lapis-ipc-types` like
+the rest, and the conformance tests cover them too.
 
 In the examples `>` is a line the HUD sends and `<` one the engine sends; each line ends with
 `\n` on the wire.
@@ -90,10 +91,11 @@ retry rules are in `reconnect.rs`.
   needed: an answer without either is ignored and the HUD keeps waiting until the 5 s are up.
   `platform` (optional, since IPC 1.1; read since 0.3.0) is the game's own platform, shown in
   the quick menu's title line; an engine before IPC 1.1 leaves it out and nothing is shown.
-  `protocolMinor` (optional, since IPC 1.3; read since 0.5.0) is the engine's minor version;
-  absent means 2 or older. 3 or more shows the quick menu's
-  [private switch](quick-menu.md#the-private-switch); it never makes the HUD refuse an engine,
-  and a value that is not a whole number counts as absent. A
+  `protocolMinor` (optional, since IPC 1.3; read since 0.5.0, as `HelloResult::protocol_minor`)
+  is the engine's minor version; absent or `null` means 2 or older. 3 or more shows the quick
+  menu's [private switch](quick-menu.md#the-private-switch); it never makes the HUD refuse an
+  engine. A malformed one (not a whole number that fits a `u32`) makes the whole answer
+  unreadable, like a malformed `platform`: it is ignored and the 5 s run out. A
   `protocolVersion` other than 1 stops the client with `UnsupportedProtocol`; the HUD logs
   `the engine speaks another protocol version` and exits 1.
 - **Errors:** `error.data.code` is read. `ipc.tooManyConnections` is retried; `ipc.runOver` and
@@ -119,7 +121,8 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** `encode_hello` in `crates/lapis-hud-ipc/src/wire.rs`; the handshake is
   `session.rs`. The token is never logged, and `IpcConfig`'s `Debug` hides it. Spec:
-  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake).
+  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake);
+  `protocolMinor`: [handshake at IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#handshake).
 
 ### `sessionInfo`
 
@@ -129,10 +132,11 @@ retry rules are in `reconnect.rs`.
   optional `gameName` (empty counts as absent). The quick menu shows `playtimeSeconds` as
   "This session", `totalPlaytimeSeconds` as "Total playtime" and `gameName` as its title. A
   result of another shape is `Unexpected`. Since 0.5.0 `attributes` (IPC 1.3: the run's
-  attributes, an object of strings, `{}` when none) is read as `RunAttributes` into
-  `SessionInfo::attributes`: it sets the private switch. Absent or malformed (a value that is
-  not a string, more than 32 entries) it is `None`, the switch shows `Unavailable` and can't
-  be flipped; the rest of the answer still counts.
+  attributes, an object of strings, `{}` when none) is read from
+  `SessionInfoResult::attributes` as `RunAttributes` into `SessionInfo::attributes`: it sets
+  the private switch. Absent or `null` (an engine before IPC 1.3) it is `None`, and the switch
+  shows `Unavailable` and can't be flipped. A malformed one (not an object, or a value that
+  is not a string) makes the whole answer `Unexpected`.
 - **Errors:** `-32601` (an engine before IPC 1.1): `Unsupported`, and the three queries show
   `Unavailable` and are not asked again until the next connection. `ipc.rateLimited`: a
   cooldown (see the lifecycle). `ipc.runOver`: `Refused`, then the engine closes the
@@ -146,7 +150,7 @@ retry rules are in `reconnect.rs`.
 
   ```jsonl
   > {"jsonrpc":"2.0","id":1,"method":"sessionInfo","params":{}}
-  < {"jsonrpc":"2.0","id":1,"result":{"startedAt":"2026-01-02T03:04:05Z","playtimeSeconds":754,"totalPlaytimeSeconds":36754,"gameName":"Half-Life"}}
+  < {"jsonrpc":"2.0","id":1,"result":{"startedAt":"2026-01-02T03:04:05Z","playtimeSeconds":754,"totalPlaytimeSeconds":36754,"gameName":"Half-Life","attributes":{}}}
   ```
 
 - **Notes:** Asked when the quick menu opens and every 10 s while it stays open, never while
@@ -203,13 +207,15 @@ retry rules are in `reconnect.rs`.
 ### `setRunAttribute`
 
 - **Since:** 0.5.0
-- **Params:** `key`: always `"private"` from the quick menu; `value`: `"true"` to make the
-  run private, or `null` to remove the attribute. `value` is always written, `null`
-  included. The encoder checks the key (`^[a-z][A-Za-z0-9.]{0,63}$`) and the value (at most
-  256 bytes) before anything is sent; one out of bounds is answered `Unexpected` unsent.
-- **Result:** `{"attributes":{...}}`: every attribute of the run after the change, read as
-  `RunAttributes` (an object of at most 32 strings; anything else is `Unexpected`). Only
-  `"true"` makes `private` on: `"false"`, `"TRUE"` or any other value is off.
+- **Params:** `SetRunAttributeParams` of `lapis-ipc-types`: `key`: always `"private"` from
+  the quick menu; `value`: `"true"` to make the run private, or `null` to remove the
+  attribute. `value` is always written, `null` included. Before anything is sent the HUD
+  checks the key with `is_attribute_key` (`^[a-z][A-Za-z0-9.]{0,63}$`) and the value against
+  `MAX_ATTRIBUTE_VALUE` (256 bytes); one out of bounds is answered `Unexpected` unsent.
+- **Result:** `SetRunAttributeResult`, `{"attributes":{...}}`: every attribute of the run
+  after the change, read as `RunAttributes` (any object of strings: the engine keeps the count
+  to 32 on writes, the HUD does not count; anything else is `Unexpected`). Only `"true"` makes
+  `private` on: `"false"`, `"TRUE"` or any other value is off.
 - **Errors:** `ipc.rateLimited`: `Refused`, and the cooldown of every query (see the
   lifecycle); also what a set held back by the HUD's own limits gets. `ipc.runOver`:
   `Refused`, then the engine closes the connection. `run.invalidAttribute`: `Refused`, shown as
@@ -239,8 +245,10 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** Only on Enter or Space with the quick menu's switch focused, and never while one
   is waiting for its answer or while the value is unknown. It shares the HUD's request budget
-  and is held to 10 a second besides. `encode_set` in
-  `crates/lapis-hud-ipc/src/attributes_wire.rs`; the switch is `private_switch.rs`. Spec: the agreed draft contract `contracts/p8-service-context.md` §P8-core-03 in `lapis-program` (a link to `lapis-ipc.md` follows when core's commit lands).
+  and is held besides to the engine's own 10 a second per connection on top of the run budget
+  (`ATTRIBUTE_REQUESTS_PER_SECOND`: `SET_GAP`, 100 ms, between sets). `encode_query` in
+  `crates/lapis-hud-ipc/src/wire.rs`; the answer is read in `rpc.rs`; the switch is
+  `private_switch.rs`. Spec: [setRunAttribute](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#setrunattribute).
 
 ## Consumed
 
@@ -327,7 +335,11 @@ retry rules are in `reconnect.rs`.
   [`Saves` row](quick-menu.md#what-it-shows), kept through reconnects) and queues a toast,
   like an unlock's, when the state is `synced`, `error` or `offline` and differs from the last
   one seen this run (state, remote or code). `syncing` never makes a toast: every sync starts
-  with it. The toast says `Saves synced` (`to <remote>`), `Save sync failed` (`<remote>:
+  with it. With nothing seen yet this run only `error` or `synced` toasts: since IPC 1.3 the
+  engine tells the state right after the `hello` answer when it is `syncing`, `error` or
+  `offline` (never `synced`), which sets the Saves row at connect; an offline launch or a sync
+  under way stays quiet, a failure toasts, and a state told again after a reconnect never
+  toasts twice. A `synced` with nothing seen is the end of a pass whose start was missed. The toast says `Saves synced` (`to <remote>`), `Save sync failed` (`<remote>:
   <code>`) or `Saves not synced` (`<remote> is offline`), with a status disc for an icon.
 - **Example:**
 
@@ -342,7 +354,8 @@ retry rules are in `reconnect.rs`.
   [Connection lifecycle](#connection-lifecycle)). Decoding is `update_from_notice` in
   `crates/lapis-hud-ipc/src/sync.rs`; the toast policy is `toasts_saves`; the words are
   `crates/lapis-hud-app/src/sync_text.rs`. Spec:
-  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12).
+  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
+  [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#sync-state-on-arrival).
 
 ### `conflictDetected`
 
@@ -370,9 +383,10 @@ retry rules are in `reconnect.rs`.
 ### `runAttributesChanged`
 
 - **Since:** 0.5.0
-- **Params:** `attributes`: every attribute of the run (IPC 1.3), the full map, an object of
-  at most 32 strings. Anything else (a member missing or not an object, a value that is not a
-  string, more than 32 entries) drops the notice.
+- **Params:** Read as `RunAttributesChangedNotice` of `lapis-ipc-types`: `attributes`, every
+  attribute of the run (IPC 1.3), the full map, an object of strings (the engine keeps it to
+  32; the HUD does not count). Anything else (a member missing, `null` or not an object, a
+  value that is not a string) drops the notice.
 - **Result:** None: a notification has no answer.
 - **Errors:** None: a malformed one is ignored (see Params).
 - **Events:** `ClientEvent::RunAttributesChanged(RunAttributes)`. `HudState` ignores it; the
@@ -385,7 +399,7 @@ retry rules are in `reconnect.rs`.
   ```
 
 - **Notes:** Sent to every connection of the run on any real change, the HUD's own and the
-  host's included, so it arrives after the HUD's own `setRunAttribute` too. One that arrives
-  before the answer to `hello` is kept like any early notice. Values are never logged, and
-  `RunAttributes`'s `Debug` shows the keys only. `notice` in
-  `crates/lapis-hud-ipc/src/attributes_wire.rs`. Spec: the agreed draft contract `contracts/p8-service-context.md` §P8-core-03 in `lapis-program` (a link to `lapis-ipc.md` follows when core's commit lands).
+  host's included, so it comes with the HUD's own `setRunAttribute` too, before or after its
+  answer. One that arrives before the answer to `hello` is kept like any early notice. Values
+  are never logged, and `RunAttributes`'s `Debug` shows the keys only. `notification()` in
+  `crates/lapis-hud-ipc/src/wire.rs`. Spec: [runAttributesChanged](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#runattributeschanged).

@@ -19,9 +19,6 @@ use crate::{AchievementUnlock, Rarity, SyncDataset, SyncState, SyncUpdate};
 
 const TOKEN: &str = "fixture-token";
 
-/// Sent by the HUD but not in core's fixtures until IPC 1.3 lands (P8-hud-01 phase B).
-const AWAITING_FIXTURES: &[&str] = &[METHOD_SET_RUN_ATTRIBUTE];
-
 fn line(value: &Value) -> Vec<u8> {
     value.to_string().into_bytes()
 }
@@ -208,18 +205,22 @@ fn every_line_the_hud_sends_is_the_fixtures_own() {
                         .and_then(Value::as_str)
                         .map(str::to_owned),
                 },
+                METHOD_SET_RUN_ATTRIBUTE => MenuRequest::SetRunAttribute {
+                    key: send["params"]["key"].as_str().unwrap().to_owned(),
+                    value: send["params"]["value"].as_str().map(str::to_owned),
+                },
                 _ => continue,
             };
-            let too_long = send
-                .pointer("/params/label")
-                .and_then(Value::as_str)
-                .is_some_and(|label| label.len() > lapis_ipc_types::MAX_LABEL);
+            let refused = refused_by_hud(&request);
             match encode_query(id, &request) {
                 Ok(line) => {
-                    assert!(!too_long, "{name}: an over-long label was encoded");
+                    assert!(!refused, "{name}: what the HUD refuses was encoded");
                     assert_eq!(sent(&line), with_params(&send), "{name}");
                 }
-                Err(_) => assert!(too_long, "{name}: refused to encode"),
+                Err(_) => {
+                    assert!(refused, "{name}: refused to encode");
+                    continue;
+                }
             }
             covered.insert(match request {
                 MenuRequest::SessionInfo => METHOD_SESSION_INFO,
@@ -229,10 +230,27 @@ fn every_line_the_hud_sends_is_the_fixtures_own() {
             });
         }
     }
-    for method in METHODS_SENT
-        .iter()
-        .filter(|m| !AWAITING_FIXTURES.contains(m))
-    {
+    for method in METHODS_SENT {
         assert!(covered.contains(method), "no fixture sends {method}");
     }
 }
+
+/// What the HUD never sends: a label over the bound, an attribute key off the pattern or a
+/// value over the bound.
+fn refused_by_hud(request: &MenuRequest) -> bool {
+    match request {
+        MenuRequest::TakeSnapshot { label } => label
+            .as_ref()
+            .is_some_and(|label| label.len() > lapis_ipc_types::MAX_LABEL),
+        MenuRequest::SetRunAttribute { key, value } => {
+            !lapis_ipc_types::is_attribute_key(key)
+                || value
+                    .as_ref()
+                    .is_some_and(|value| value.len() > lapis_ipc_types::MAX_ATTRIBUTE_VALUE)
+        }
+        MenuRequest::SessionInfo | MenuRequest::AchievementSummary => false,
+    }
+}
+
+#[path = "conformance_attribute_tests.rs"]
+mod attributes;

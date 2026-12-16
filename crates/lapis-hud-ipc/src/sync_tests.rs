@@ -155,11 +155,10 @@ fn syncing_never_toasts() {
 }
 
 #[test]
-fn synced_error_offline_toast_on_change_only() {
+fn after_syncing_every_end_state_toasts_once() {
     let syncing = saves(SyncState::Syncing, None, None);
     for state in [SyncState::Synced, SyncState::Error, SyncState::Offline] {
         let next = saves(state, None, None);
-        assert!(toasts_saves(None, &next), "{state:?} first");
         assert!(
             toasts_saves(Some(&syncing), &next),
             "{state:?} after syncing"
@@ -169,6 +168,15 @@ fn synced_error_offline_toast_on_change_only() {
     let synced = saves(SyncState::Synced, None, None);
     let elsewhere = saves(SyncState::Synced, Some("Other"), None);
     assert!(toasts_saves(Some(&synced), &elsewhere));
+}
+
+#[test]
+fn with_nothing_known_only_an_error_or_a_finished_sync_toasts() {
+    let first = |state| toasts_saves(None, &saves(state, Some("My bucket"), None));
+    assert!(!first(SyncState::Offline));
+    assert!(!first(SyncState::Syncing));
+    assert!(first(SyncState::Error));
+    assert!(first(SyncState::Synced));
 }
 
 #[test]

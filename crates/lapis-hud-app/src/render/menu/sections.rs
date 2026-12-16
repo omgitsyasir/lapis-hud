@@ -255,7 +255,7 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState, focused: boo
     let line = pen.s(theme::BORDER).round().max(1.0);
     let text = if primary {
         if focused {
-            super::toggle::focus_ring(pen, place, radius);
+            super::toggle::focus_ring(pen, place, radius, theme::ACCENT);
         }
         pen.fill(place, radius, theme::ACCENT);
         theme::ACCENT_FG

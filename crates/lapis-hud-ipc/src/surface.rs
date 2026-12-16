@@ -15,7 +15,7 @@ pub const METHOD_ACHIEVEMENT_SUMMARY: &str = Method::AchievementSummary.as_str()
 /// The quick menu asks for a snapshot of the save (IPC 1.1).
 pub const METHOD_TAKE_SNAPSHOT: &str = Method::TakeSnapshot.as_str();
 /// The quick menu sets a run attribute (IPC 1.3).
-pub const METHOD_SET_RUN_ATTRIBUTE: &str = crate::attributes_wire::SET_RUN_ATTRIBUTE;
+pub const METHOD_SET_RUN_ATTRIBUTE: &str = Method::SetRunAttribute.as_str();
 /// The engine says an achievement was unlocked.
 pub const NOTIFICATION_ACHIEVEMENT_UNLOCKED: &str =
     NotificationMethod::AchievementUnlocked.as_str();
@@ -29,7 +29,7 @@ pub const NOTIFICATION_SYNC_STATE_CHANGED: &str = NotificationMethod::SyncStateC
 pub const NOTIFICATION_CONFLICT_DETECTED: &str = NotificationMethod::ConflictDetected.as_str();
 /// The engine says what the run's attributes now are, after any change (IPC 1.3).
 pub const NOTIFICATION_RUN_ATTRIBUTES_CHANGED: &str =
-    crate::attributes_wire::RUN_ATTRIBUTES_CHANGED;
+    NotificationMethod::RunAttributesChanged.as_str();
 /// `hello` refused because the run has too many connections: worth another try.
 pub const ERROR_TOO_MANY_CONNECTIONS: &str = lapis_ipc_types::TOO_MANY_CONNECTIONS;
 /// `hello` or a query refused because the run is over.
@@ -39,7 +39,7 @@ pub const ERROR_SHUTTING_DOWN: &str = "engine.shuttingDown";
 /// A query refused for going over the run's request budget, or held back by the HUD itself.
 pub const ERROR_RATE_LIMITED: &str = lapis_ipc_types::RATE_LIMITED;
 /// `setRunAttribute` refused for its key or value (IPC 1.3).
-pub const ERROR_INVALID_ATTRIBUTE: &str = crate::attributes_wire::INVALID_ATTRIBUTE;
+pub const ERROR_INVALID_ATTRIBUTE: &str = lapis_ipc_types::RUN_INVALID_ATTRIBUTE;
 /// A query the engine doesn't know: it predates IPC 1.1 (1.3 for `setRunAttribute`). The
 /// code uses `lapis_ipc_types::METHOD_NOT_FOUND`; this is its name in the docs.
 pub const ERROR_METHOD_NOT_FOUND: &str = "-32601";

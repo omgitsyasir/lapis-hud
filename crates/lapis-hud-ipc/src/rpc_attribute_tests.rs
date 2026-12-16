@@ -84,7 +84,7 @@ fn session_info_carries_its_attributes_when_they_are_well_formed() {
         (Some(json!({"private": "true"})), Some(private())),
         (Some(json!({})), Some(RunAttributes::default())),
         (None, None),
-        (Some(json!({"private": true})), None),
+        (Some(serde_json::Value::Null), None),
     ];
     for (n, (attributes, wanted)) in (1..).zip(cases) {
         let now = start + REFILL * n;
@@ -93,9 +93,19 @@ fn session_info_carries_its_attributes_when_they_are_well_formed() {
         else {
             panic!("no session info");
         };
-        // A malformed map is unknown; the rest of the answer still counts.
         assert_eq!(read.attributes, wanted);
         assert_eq!(read.playtime, Duration::from_secs(60));
+    }
+}
+
+#[test]
+fn a_malformed_attribute_map_makes_session_info_unexpected() {
+    let (mut calls, start) = calls();
+    for (n, attributes) in (1..).zip([json!({"private": true}), json!(["private"])]) {
+        let now = start + REFILL * n;
+        let id = sent(calls.admit(Info, now));
+        let answer = calls.resolve(id, Ok(info(Some(attributes))), now);
+        assert_eq!(answer, Some(failed(Info, QueryFailure::Unexpected)));
     }
 }
 

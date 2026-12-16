@@ -121,8 +121,17 @@ pub(crate) fn conflict_from_notice(params: Value) -> Option<SyncDataset> {
 /// Whether the saves' state `next` is worth a toast after `previous`, the last one seen
 /// this run. `syncing` never is (every sync starts with it), nor is a state just like the
 /// last one; a finished sync, a failure (or a new failure code) and going offline are.
+///
+/// With nothing known yet this run, `next` is the engine's state on arrival (IPC 1.3: only
+/// `syncing`, `error` or `offline`, told right after `hello`) or a pass whose start was
+/// missed; only a failure or a finished sync is news then, so a launch offline stays quiet.
+/// [`HudState`](crate::HudState) keeps the last state across reconnects, so a state told
+/// again on arrival never toasts twice.
 pub fn toasts_saves(previous: Option<&SavesSync>, next: &SavesSync) -> bool {
-    next.state != SyncState::Syncing && previous != Some(next)
+    match previous {
+        None => matches!(next.state, SyncState::Error | SyncState::Synced),
+        Some(previous) => next.state != SyncState::Syncing && previous != next,
+    }
 }
 
 #[cfg(test)]

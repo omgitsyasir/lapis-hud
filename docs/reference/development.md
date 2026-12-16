@@ -46,6 +46,12 @@ repo it appears in:
 - `crates/lapis-hud-ipc/Cargo.toml`: the `lapis-ipc-types` git dependency, and its entry in
   `Cargo.lock` (pinned by tag).
 
+On `feat/p8-hud-01-private-toggle` only, `crates/lapis-hud-ipc/Cargo.toml` pins
+`lapis-ipc-types` by `rev = "c778ca9097a85b2817578a26a18c829c4971c279"` (IPC 1.3 on core's
+`dev`, not yet tagged), and `Cargo.lock` likewise. CI's `LAPIS_CORE_REF` and the release
+`core-ref` stay `v0.1.0-beta.9` there: they only build `lapis-extpack`, which is the same at
+both. The branch merges to `dev` only after the pin moves to tag `v0.1.0-beta.10` everywhere.
+
 ## lapis-ipc-types and the fixtures
 
 `lapis-hud-ipc` reads and writes every IPC message through `lapis-ipc-types` (serde only), a
@@ -57,7 +63,7 @@ nothing extra: `fixtures.rs` runs `cargo metadata --locked --offline`, takes the
 `manifest_path` of the `lapis-ipc-types` package Cargo.lock names and reads the fixtures beside
 it, in the checkout cargo made (`$CARGO_HOME/git/checkouts/lapis-core-*/<rev>/`) or in the
 local path of a `[patch]`. So the types and the fixtures are always one revision. The tests
-fail loudly when the folder is missing or has fewer than 30 fixtures.
+fail loudly when the folder is missing or has fewer than 43 fixtures.
 
 A `[patch]` (below) only works on top of a git source cargo can resolve: it can't stand in for
 a tag that isn't pushed yet (cargo resolves the original source first; checked with cargo

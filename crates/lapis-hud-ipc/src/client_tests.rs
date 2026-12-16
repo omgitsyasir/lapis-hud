@@ -136,3 +136,25 @@ async fn an_engine_that_comes_back_is_found() {
 
     assert_eq!(events.recv().await, Some(connected()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_state_on_arrival_comes_right_after_connected() {
+    let (mut engine, _handle, mut events) = start(UP, ClientOptions::default());
+    let mut server = engine.welcome_minor(3).await;
+    // IPC 1.3: the saves' state, before any other notice, when it is not `synced`.
+    let params = json!({"state": "offline", "dataset": "saves"});
+    server.send(&notification("syncStateChanged", params)).await;
+    let connected = ClientEvent::Connected {
+        game_id: "game-1".into(),
+        platform: Some("steam".into()),
+        protocol_minor: Some(3),
+    };
+    assert_eq!(events.recv().await, Some(connected));
+    let offline = ClientEvent::SyncStateChanged(crate::SyncUpdate {
+        state: crate::SyncState::Offline,
+        dataset: Some(crate::SyncDataset::Saves),
+        remote: None,
+        code: None,
+    });
+    assert_eq!(events.recv().await, Some(offline));
+}

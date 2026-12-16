@@ -267,3 +267,7 @@ mod tests;
 #[cfg(test)]
 #[path = "state_sync_tests.rs"]
 mod sync_tests;
+
+#[cfg(test)]
+#[path = "state_arrival_tests.rs"]
+mod arrival_tests;

@@ -45,7 +45,6 @@ fn query(send: &Value) -> Option<MenuRequest> {
         "takeSnapshot" => Some(MenuRequest::TakeSnapshot {
             label: label.map(str::to_owned),
         }),
-        // No fixture until IPC 1.3 lands (P8-hud-01 phase B).
         "setRunAttribute" => Some(MenuRequest::SetRunAttribute {
             key: send.pointer("/params/key")?.as_str()?.to_owned(),
             value: send
@@ -92,6 +91,10 @@ impl Run {
                             .any(|e| matches!(e, ClientEvent::Connected { .. }))
                         {
                             seen.push(self.next().await);
+                        }
+                        if matches!(request, MenuRequest::SetRunAttribute { .. }) {
+                            // Paused time moves only once the client is idle: past the gap.
+                            tokio::time::sleep(crate::rpc::SET_GAP).await;
                         }
                         assert!(self.queries.request(request), "{name}");
                     }
@@ -148,7 +151,9 @@ async fn hello_with_and_without_a_platform() {
     ] {
         let mut run = fresh();
         let (events, _server) = run.events_of(name, 1).await;
-        assert_eq!(events, [connected(platform, fixture_minor(name))], "{name}");
+        let minor = Some(lapis_ipc_types::PROTOCOL_MINOR);
+        assert_eq!(fixture_minor(name), minor, "{name}");
+        assert_eq!(events, [connected(platform, minor)], "{name}");
     }
 }
 
@@ -192,7 +197,7 @@ async fn session_info_is_answered_in_full() {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Half-Life".into()),
-        attributes: None,
+        attributes: Some(crate::RunAttributes::default()),
     };
     assert_eq!(events[1], answered(MenuAnswer::SessionInfo(info)));
 }
@@ -286,3 +291,6 @@ async fn an_unknown_token_is_a_refusal() {
 
 #[path = "replay_sync_tests.rs"]
 mod sync;
+
+#[path = "replay_attribute_tests.rs"]
+mod attributes;

@@ -11,10 +11,9 @@
 //! [`MenuRefresh`] says when. From IPC 1.3 on (`protocolMinor` 3 in `hello`) the run has
 //! attributes ([`RunAttributes`]); the menu reads and flips one of them, `private`
 //! ([`PrivateSwitch`]). The wire format is `protocol/v1/lapis-ipc.md` in `lapis-core`;
-//! its shapes come from `lapis-ipc-types`.
+//! all of its shapes, IPC 1.3's included, come from `lapis-ipc-types`.
 
 mod attributes;
-mod attributes_wire;
 mod backoff;
 mod client;
 mod config;

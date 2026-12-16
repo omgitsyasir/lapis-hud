@@ -68,7 +68,7 @@ and this page are not entry-checked. The check is a required CI job (`docs-check
 | [`achievementUnlocked`](ipc.md#achievementunlocked) | Notification: queue a toast |
 | [`suspended`](ipc.md#suspended) | Notification: the game is suspended; toasts keep their time |
 | [`resumed`](ipc.md#resumed) | Notification: the game runs again |
-| [`syncStateChanged`](ipc.md#syncstatechanged) | Notification (IPC 1.2): how the saves' sync stands; a toast when it finishes, fails or goes offline |
+| [`syncStateChanged`](ipc.md#syncstatechanged) | Notification (IPC 1.2): how the saves' sync stands; a toast when it finishes, fails, or goes offline after something was known; nothing on arrival unless it failed |
 | [`conflictDetected`](ipc.md#conflictdetected) | Notification (IPC 1.2): the saves diverged between devices; always a toast |
 | [`runAttributesChanged`](ipc.md#runattributeschanged) | Notification (IPC 1.3): every attribute of the run; keeps the private switch current |
 

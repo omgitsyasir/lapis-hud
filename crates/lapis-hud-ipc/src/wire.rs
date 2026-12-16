@@ -2,13 +2,14 @@
 //! makes of what the engine says.
 
 use lapis_ipc_types::{
-    AchievementUnlockedNotice, EmptyParams, ErrorObject, HelloParams, HelloResult, Invalid, Method,
-    NotificationMethod, Request, Response, TakeSnapshotParams, Validate, JSONRPC, PROTOCOL_VERSION,
+    is_attribute_key, AchievementUnlockedNotice, EmptyParams, ErrorObject, HelloParams,
+    HelloResult, Invalid, Method, NotificationMethod, Request, Response,
+    RunAttributesChangedNotice, SetRunAttributeParams, TakeSnapshotParams, Validate, JSONRPC,
+    MAX_ATTRIBUTE_VALUE, PROTOCOL_VERSION,
 };
 use serde_json::{Map, Value};
 
 use crate::attributes::RunAttributes;
-use crate::attributes_wire;
 use crate::config::Token;
 use crate::query::MenuRequest;
 use crate::sync::{self, SyncDataset, SyncUpdate};
@@ -77,8 +78,24 @@ pub(crate) fn encode_query(number: u64, request: &MenuRequest) -> Result<Vec<u8>
         MenuRequest::SessionInfo => empty(Method::SessionInfo),
         MenuRequest::AchievementSummary => empty(Method::AchievementSummary),
         MenuRequest::SetRunAttribute { key, value } => {
-            let id = Value::from(number);
-            line(Ok(attributes_wire::encode_set(id, key, value.as_deref())?))
+            // The engine checks these too (`run.invalidAttribute`); the HUD never sends one
+            // it knows is refused. `value` is always written: `null` removes the attribute.
+            if !is_attribute_key(key) {
+                return Err(Invalid::new("key", "is not a valid attribute key"));
+            }
+            if value
+                .as_ref()
+                .is_some_and(|value| value.len() > MAX_ATTRIBUTE_VALUE)
+            {
+                return Err(Invalid::new("value", "is longer than 256 bytes"));
+            }
+            let mut params = SetRunAttributeParams {
+                key: key.clone(),
+                value: value.clone(),
+            };
+            params.validate()?;
+            let method = Method::SetRunAttribute.as_str();
+            line(serde_json::to_value(Request::new(id, method, Some(params))))
         }
         MenuRequest::TakeSnapshot { label } => {
             let mut params = TakeSnapshotParams {
@@ -147,13 +164,12 @@ fn hello(response: Response<Value>, error: Option<ErrorObject>) -> Incoming {
         return hello_error(&error);
     }
     let result = response.result.unwrap_or(Value::Null);
-    let protocol_minor = attributes_wire::protocol_minor(&result);
     match serde_json::from_value::<HelloResult>(result) {
         Ok(result) => Incoming::HelloOk {
             protocol_version: result.protocol_version,
             game_id: result.game_id,
             platform: crate::unlock::filled(result.platform),
-            protocol_minor,
+            protocol_minor: result.protocol_minor,
         },
         Err(_) => Incoming::Ignored,
     }
@@ -175,12 +191,6 @@ fn error_object(error: &Value) -> ErrorObject {
 fn notification(message: &Map<String, Value>) -> Incoming {
     let method = message.get("method").and_then(Value::as_str);
     let params = || message.get("params").cloned().unwrap_or(Value::Null);
-    if method == Some(attributes_wire::RUN_ATTRIBUTES_CHANGED) {
-        return match attributes_wire::notice(params()) {
-            Some(map) => Incoming::Notification(ServerNotification::RunAttributesChanged(map)),
-            None => Incoming::Ignored,
-        };
-    }
     let Some(method) = method.and_then(NotificationMethod::from_name) else {
         return Incoming::Ignored;
     };
@@ -202,6 +212,14 @@ fn notification(message: &Map<String, Value>) -> Incoming {
             Some(dataset) => ServerNotification::ConflictDetected(dataset),
             None => return Incoming::Ignored,
         },
+        NotificationMethod::RunAttributesChanged => {
+            match serde_json::from_value::<RunAttributesChangedNotice>(params()) {
+                Ok(notice) => ServerNotification::RunAttributesChanged(RunAttributes::from_map(
+                    notice.attributes,
+                )),
+                Err(_) => return Incoming::Ignored,
+            }
+        }
     };
     Incoming::Notification(told)
 }
@@ -222,3 +240,7 @@ impl From<ServerNotification> for crate::ClientEvent {
 #[cfg(test)]
 #[path = "wire_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "wire_attribute_tests.rs"]
+mod attribute_tests;

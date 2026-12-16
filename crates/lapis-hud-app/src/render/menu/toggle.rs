@@ -16,12 +16,17 @@ pub(super) const PRIVATE_HINT: &str =
 
 const BODY: (Weight, f32) = (Weight::Regular, theme::TITLE_SIZE);
 
-/// The focus: a 2 px `accent` outline 2 px out around `place`, physical.
-pub(super) fn focus_ring(pen: &mut Pen, (x, y, w, h): (f32, f32, f32, f32), radius: f32) {
+/// The focus: the §4 focus outline in `colour` (2 px, 2 px out) around `place`, physical.
+pub(super) fn focus_ring(
+    pen: &mut Pen,
+    (x, y, w, h): (f32, f32, f32, f32),
+    radius: f32,
+    colour: Rgb,
+) {
     let (ring, offset) = (pen.s(2.0).round(), pen.s(2.0).round());
     let out = ring + offset;
     let around = (x - out, y - out, w + 2.0 * out, h + 2.0 * out);
-    pen.outline(around, radius + out, ring, theme::ACCENT);
+    pen.outline(around, radius + out, ring, colour);
 }
 
 /// The label with the switch at its right, the hint under it, then what came of the last
@@ -52,8 +57,9 @@ pub(super) fn private_row(pen: &mut Pen, switch: &PrivateSwitch, focused: bool) 
     };
     let place = (x, y, width, height);
     let radius = height / 2.0;
-    if focused && enabled {
-        focus_ring(pen, place, radius);
+    if focused {
+        // Dimmed with the rest when the switch can't be flipped.
+        focus_ring(pen, place, radius, tone(theme::ACCENT));
     }
     pen.fill(place, radius, tone(track));
     let border_line = pen.s(theme::BORDER).round().max(1.0);

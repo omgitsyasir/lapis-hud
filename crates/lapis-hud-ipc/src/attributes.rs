@@ -1,5 +1,7 @@
 //! The run's attributes (IPC 1.3): string values by key, set by the host when the run starts
-//! and by any connection of the run later. The HUD only acts on [`ATTRIBUTE_PRIVATE`].
+//! and by any connection of the run later. The HUD only acts on [`ATTRIBUTE_PRIVATE`]. The
+//! wire shapes (`SetRunAttributeParams`, `SetRunAttributeResult`, `RunAttributesChangedNotice`,
+//! `SessionInfoResult::attributes`) are `lapis-ipc-types'`; this is what the HUD keeps of them.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -60,5 +62,33 @@ impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for RunAttributes {
                 .map(|(key, value)| (key.into(), value.into()))
                 .collect(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(pairs: &[(&str, &str)]) -> RunAttributes {
+        pairs.iter().copied().collect()
+    }
+
+    #[test]
+    fn only_true_is_private() {
+        assert!(map(&[("private", "true")]).is_private());
+        for value in ["false", "yes", "TRUE", "1", ""] {
+            assert!(!map(&[("private", value)]).is_private(), "{value}");
+        }
+        assert!(!map(&[("other", "true")]).is_private());
+        assert!(!RunAttributes::default().is_private());
+        // Values stay out of the debug form, which may reach a log.
+        let shown = format!("{:?}", map(&[("private", "secret-value")]));
+        assert!(!shown.contains("secret-value") && shown.contains("private"));
+    }
+
+    #[test]
+    fn the_feature_minor_is_not_above_cores() {
+        assert_eq!(MIN_MINOR_RUN_ATTRIBUTES, 3);
+        const { assert!(MIN_MINOR_RUN_ATTRIBUTES <= lapis_ipc_types::PROTOCOL_MINOR) };
     }
 }
