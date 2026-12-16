@@ -21,6 +21,9 @@ allow = [
     "Unicode-3.0",
 ]
 confidence-threshold = 0.93
+# The allow-list matches lapis-extensions-official's on purpose (cross-repo parity), so a
+# license no crate here uses (e.g. ISC) is not worth a warning on every run.
+unused-allowed-license = "allow"
 
 [licenses.private]
 # Our own crates (`publish = false`) are MIT OR Apache-2.0 anyway; don't gate them.

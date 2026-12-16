@@ -77,6 +77,10 @@ All values are logical pixels at UI scale 100% (the launcher allows 80–130%).
   `accent-fg`; secondary is `bg-surface` with `border-subtle`.
 - Focus: 2 px `accent` outline, offset 2, plus a 5 px `accent-soft` glow.
 - Progress bar: height 6, `bg-active` track, `accent` fill.
+- Toggle (`src/lib/components/ui/Toggle.svelte`): 40 × 22, padding 2, 1 px `border-strong`
+  border, radius 999, `bg-active` track, 16 px `text-primary` thumb (so 3 px in). On: `accent`
+  track and border, `accent-fg` thumb moved 18 px right, with a `motion-base` spring.
+  Disabled: opacity 0.5.
 
 The launcher has no backdrop blur or translucent "glass" surfaces. Cards and modals are opaque.
 
@@ -101,6 +105,15 @@ linear. With reduced motion on, every transition and animation is off.
   `text-primary`, description 12 `text-muted`, no pill.
 - Quick menu `Saves` row: label 14 `text-primary`, value 14 `text-secondary` (the error state
   in the error colour), ellipsized to fit beside the label.
+- Quick menu private switch row, above the snapshot button after a section gap: label 14
+  `text-primary` on the left, ellipsized to the room the switch leaves; the launcher's toggle
+  (§4) at the right, centred in a 22 px line; a 12 `text-muted` hint line under it; then, when
+  there is one, a 12 caption (`text-muted`, or the error colour for a refusal or no answer).
+  Disabled is drawn as every colour mixed 50% over `bg-elevated` (the panel is opaque, so it
+  looks as the launcher's opacity 0.5). The focused item (the switch or the snapshot button,
+  moved with Up/Down) gets the §4 focus outline, without the glow; on a disabled switch the
+  outline is dimmed like the rest. No thumb animation in v1:
+  the menu redraws at its 100 ms idle pace, so the thumb jumps, as with reduced motion.
 
 ## 7. Not covered in v1
 

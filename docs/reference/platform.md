@@ -2,7 +2,7 @@
 
 Free-form notes on how the HUD behaves on each system. Not entry-checked by `just docs-check`.
 The companion rules are the engine's:
-[lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md).
+[lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-companion.md).
 
 ## Never taking focus
 
@@ -17,7 +17,8 @@ focus or input, save while the user has the quick menu open:
   an empty SHAPE input region (clicks pass through) and the notification window type. No grabs
   but the passive one of the quick-menu hotkey. See [`X11Presenter`](presenters.md#x11presenter).
 - **The quick menu (the only exception):** it opens only when the user presses its hotkey.
-  Input is captured only while it is open. Esc, the hotkey again, switching to another window
+  Input is captured only while it is open, and its keys (Esc, Enter, Space, Up, Down) count
+  only then. Esc, the hotkey again, switching to another window
   (Windows), a lost connection, the end of the run or a menu that can't be drawn close it. On
   Windows the window that was in front when it opened is brought back only if the menu is
   still in front; on X11 the input focus never moves, so keys go back to whichever window has
@@ -42,11 +43,11 @@ renderer can replace the presenter without touching the IPC or the state.
 
 ## Exiting in time
 
-The engine [stops a companion](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#lifecycle)
+The engine [stops a companion](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-companion.md#lifecycle)
 5 seconds after the run's connections close, and never later than 15 seconds after the game's
 exit. The connections close when the clean-up after the game ends; that clean-up includes the
 sync of the game's saves, which is capped at 10 s from the exit and is reported over the IPC
-until then ([IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12)). Before closing, core
+until then ([IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12)). Before closing, core
 lets queued lines be read for up to 1 s (`lapis-rpc`'s write linger; not in the spec text).
 
 After the connection ends the client looks for the engine for at most 1.5 s
@@ -71,7 +72,7 @@ without a word) mean `Stopped(RunOver)`, and running out of time means `Stopped(
 - **Engine shutdown:** the engine kills its companions at once, although the game keeps
   running.
 - **Engine crash:** a companion left behind
-  [reconnects](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)
+  [reconnects](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#reconnecting)
   with the same token, within the 1.5 s window; a later engine starts no new companion for a
   game that is still running.
 
@@ -98,7 +99,7 @@ log is set up).
 
 The HUD is a native program. A companion is started beside a game run through Wine or Proton
 too, and gets `LAPIS_IPC_ENDPOINT` and `LAPIS_IPC_TOKEN` although the game gets neither
-([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given)).
+([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-companion.md#what-it-is-given)).
 
 ## Windows
 

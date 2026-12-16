@@ -78,6 +78,7 @@ fn hello_answers_are_read_only_during_the_handshake() {
         protocol_version: 1,
         game_id: "g".into(),
         platform: Some("steam".into()),
+        protocol_minor: None,
     };
     assert_eq!(hello(&ok), expected);
 
@@ -138,7 +139,7 @@ fn answers_to_queries_keep_their_id_and_body() {
 fn every_consumed_notification_is_decoded() {
     // Params good for every one of them: unknown members are ignored.
     let params = json!({"apiName": "A", "unlockedAt": "2026-01-02T03:04:05Z",
-        "state": "synced", "dataset": "saves", "conflictId": "c"});
+        "state": "synced", "dataset": "saves", "conflictId": "c", "attributes": {}});
     for name in crate::surface::NOTIFICATIONS_CONSUMED {
         let line = json!({"jsonrpc": "2.0", "method": name, "params": params});
         assert!(matches!(session(line), Incoming::Notification(_)), "{name}");

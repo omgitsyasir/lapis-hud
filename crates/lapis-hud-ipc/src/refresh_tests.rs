@@ -49,6 +49,7 @@ fn nothing_is_asked_while_waiting_unless_stuck() {
         playtime: secs(0),
         total_playtime: secs(0),
         game_name: None,
+        attributes: None,
     };
     refresh.answered(&MenuAnswer::SessionInfo(info));
     assert_eq!(refresh.opened(secs(3)), [MenuRequest::SessionInfo]);
@@ -82,4 +83,17 @@ fn what_the_source_cannot_ask_is_never_scheduled() {
     assert_eq!(none.opened(secs(0)), []);
     none.connected();
     assert_eq!(none.due(secs(100)), []);
+}
+
+#[test]
+fn a_set_the_engine_does_not_know_leaves_the_queries_alone() {
+    let mut refresh = all();
+    let kind = MenuRequestKind::SetRunAttribute;
+    let failure = QueryFailure::Unsupported;
+    refresh.answered(&MenuAnswer::Failed { kind, failure });
+    assert_eq!(refresh.opened(secs(0)), BOTH);
+    let attributes = crate::RunAttributes::default();
+    refresh.answered(&MenuAnswer::RunAttributes(attributes));
+    answer_both(&mut refresh);
+    assert_eq!(refresh.opened(secs(3)), BOTH);
 }

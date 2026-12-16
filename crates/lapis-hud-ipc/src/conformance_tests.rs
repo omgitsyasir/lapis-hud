@@ -12,7 +12,7 @@ use crate::fixtures;
 use crate::query::MenuRequest;
 use crate::surface::{
     METHODS_SENT, METHOD_ACHIEVEMENT_SUMMARY, METHOD_HELLO, METHOD_SESSION_INFO,
-    METHOD_TAKE_SNAPSHOT, NOTIFICATIONS_CONSUMED,
+    METHOD_SET_RUN_ATTRIBUTE, METHOD_TAKE_SNAPSHOT, NOTIFICATIONS_CONSUMED,
 };
 use crate::wire::{decode, encode_hello, encode_query, Incoming, ServerNotification};
 use crate::{AchievementUnlock, Rarity, SyncDataset, SyncState, SyncUpdate};
@@ -34,6 +34,7 @@ fn check_expect(name: &str, expect: &Value, handshake: bool) {
                     protocol_version: 1,
                     game_id: result["gameId"].as_str().unwrap().to_owned(),
                     platform: result["platform"].as_str().map(str::to_owned),
+                    protocol_minor: result["protocolMinor"].as_u64().map(|m| m as u32),
                 };
                 assert_eq!(decoded, wanted, "{name}");
             }
@@ -204,23 +205,28 @@ fn every_line_the_hud_sends_is_the_fixtures_own() {
                         .and_then(Value::as_str)
                         .map(str::to_owned),
                 },
+                METHOD_SET_RUN_ATTRIBUTE => MenuRequest::SetRunAttribute {
+                    key: send["params"]["key"].as_str().unwrap().to_owned(),
+                    value: send["params"]["value"].as_str().map(str::to_owned),
+                },
                 _ => continue,
             };
-            let too_long = send
-                .pointer("/params/label")
-                .and_then(Value::as_str)
-                .is_some_and(|label| label.len() > lapis_ipc_types::MAX_LABEL);
+            let refused = refused_by_hud(&request);
             match encode_query(id, &request) {
                 Ok(line) => {
-                    assert!(!too_long, "{name}: an over-long label was encoded");
+                    assert!(!refused, "{name}: what the HUD refuses was encoded");
                     assert_eq!(sent(&line), with_params(&send), "{name}");
                 }
-                Err(_) => assert!(too_long, "{name}: refused to encode"),
+                Err(_) => {
+                    assert!(refused, "{name}: refused to encode");
+                    continue;
+                }
             }
             covered.insert(match request {
                 MenuRequest::SessionInfo => METHOD_SESSION_INFO,
                 MenuRequest::AchievementSummary => METHOD_ACHIEVEMENT_SUMMARY,
                 MenuRequest::TakeSnapshot { .. } => METHOD_TAKE_SNAPSHOT,
+                MenuRequest::SetRunAttribute { .. } => METHOD_SET_RUN_ATTRIBUTE,
             });
         }
     }
@@ -228,3 +234,23 @@ fn every_line_the_hud_sends_is_the_fixtures_own() {
         assert!(covered.contains(method), "no fixture sends {method}");
     }
 }
+
+/// What the HUD never sends: a label over the bound, an attribute key off the pattern or a
+/// value over the bound.
+fn refused_by_hud(request: &MenuRequest) -> bool {
+    match request {
+        MenuRequest::TakeSnapshot { label } => label
+            .as_ref()
+            .is_some_and(|label| label.len() > lapis_ipc_types::MAX_LABEL),
+        MenuRequest::SetRunAttribute { key, value } => {
+            !lapis_ipc_types::is_attribute_key(key)
+                || value
+                    .as_ref()
+                    .is_some_and(|value| value.len() > lapis_ipc_types::MAX_ATTRIBUTE_VALUE)
+        }
+        MenuRequest::SessionInfo | MenuRequest::AchievementSummary => false,
+    }
+}
+
+#[path = "conformance_attribute_tests.rs"]
+mod attributes;

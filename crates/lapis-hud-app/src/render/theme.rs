@@ -55,6 +55,15 @@ pub const PROGRESS_HEIGHT: f32 = 6.0;
 pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const BUTTON_SIDE: f32 = 14.0;
 pub const BUTTON_RADIUS: f32 = 6.0;
+/// The quick menu's switch, as the launcher's `Toggle.svelte` (tokens section 4): a 40 x 22
+/// track with a 1 px border and 2 px padding, so the 16 px thumb sits 3 px in and travels
+/// 18 px. Disabled, everything is at half opacity.
+pub const TOGGLE_WIDTH: f32 = 40.0;
+pub const TOGGLE_HEIGHT: f32 = 22.0;
+pub const TOGGLE_THUMB: f32 = 16.0;
+pub const TOGGLE_INSET: f32 = 3.0;
+pub const TOGGLE_TRAVEL: f32 = 18.0;
+pub const DISABLED_ALPHA: f32 = 0.5;
 
 /// The shadow is `0 8 24` of `bg-canvas` at 40%.
 pub const SHADOW_OFFSET: f32 = 8.0;

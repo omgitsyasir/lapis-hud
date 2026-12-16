@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout, timeout_at, Instant};
 
+use crate::attributes::RunAttributes;
 use crate::config::{IpcConfig, Token};
 use crate::queries::{drain_lost, IpcQueries, Query, QUERY_CAPACITY};
 use crate::query::MenuAnswer;
@@ -22,6 +23,8 @@ pub enum ClientEvent {
         game_id: String,
         /// The game's own platform, from engines of IPC 1.1 on.
         platform: Option<String>,
+        /// The IPC minor version from `hello`, since 1.3; `None` from older engines.
+        protocol_minor: Option<u32>,
     },
     AchievementUnlocked(AchievementUnlock),
     Suspended,
@@ -34,6 +37,15 @@ pub enum ClientEvent {
     ConflictDetected {
         dataset: SyncDataset,
     },
+    /// The engine's sync notices on arrival are over (IPC 1.3, `protocolMinor` 3 or later):
+    /// the first answer with a result on this connection came in, normally that of the
+    /// `sessionInfo` the client sends right after `hello`. At most once per connection,
+    /// between [`ClientEvent::Connected`] and [`ClientEvent::Disconnected`], and right
+    /// before that answer's [`ClientEvent::MenuAnswer`] (if any). Only at minor 3 or later.
+    ArrivalEnded,
+    /// Every attribute of the run (IPC 1.3), the full map. Arrives on any change, including
+    /// the HUD's own and the host's.
+    RunAttributesChanged(RunAttributes),
     /// What came of a query asked through [`ClientHandle::queries`]. Every query gets one,
     /// and those of a connection come before its [`ClientEvent::Disconnected`].
     MenuAnswer(MenuAnswer),
@@ -175,6 +187,7 @@ async fn run<C: Connect>(
                 let connected = ClientEvent::Connected {
                     game_id: session.game_id.clone(),
                     platform: session.platform.clone(),
+                    protocol_minor: session.protocol_minor,
                 };
                 if events.send(connected).await.is_err()
                     || !session.serve(events, queries, &options).await
@@ -232,3 +245,11 @@ mod shutdown_tests;
 #[cfg(test)]
 #[path = "client_query_tests.rs"]
 mod query_tests;
+
+#[cfg(test)]
+#[path = "client_attribute_tests.rs"]
+mod attribute_tests;
+
+#[cfg(test)]
+#[path = "client_arrival_tests.rs"]
+mod arrival_tests;

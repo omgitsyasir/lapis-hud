@@ -151,3 +151,24 @@ fn an_answer_to_a_closed_menu_takes_no_input() {
     assert_eq!(run(&mut brief(), &mut presenter, &inbox), Exit::Finished);
     assert_eq!(presenter.calls, [Call::Present(1), Call::Hide]);
 }
+
+#[test]
+fn up_and_enter_without_the_switch_change_nothing_else() {
+    let (sender, inbox) = channel::<Msg>();
+    drop(sender);
+    let previous = PlatformEvent::Menu(MenuInput::Previous);
+    let activate = PlatformEvent::Menu(MenuInput::Activate);
+    let mut presenter = scripted(&[&[TOGGLE], &[previous, activate], &[DISMISS]]);
+    let mut app = App::default();
+
+    let exit = run(&mut app, &mut presenter, &inbox);
+
+    assert_eq!(exit, Exit::Finished);
+    let calls = [
+        Call::PresentMenu,
+        Call::Interactive(true),
+        Call::Interactive(false),
+        Call::Hide,
+    ];
+    assert_eq!(presenter.calls, calls);
+}

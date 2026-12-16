@@ -8,17 +8,18 @@
 //! elsewhere, the front stays where they put it.
 //!
 //! Every `WM_HOTKEY` is counted, so two presses between pumps are two toggles; the hotkey is
-//! registered with `MOD_NOREPEAT`, so holding it is one press. Esc and Enter count only on a
-//! new press (`lParam` bit 30 clear): key auto-repeat is ignored, so a key already held when
-//! the menu opens does nothing until it is pressed again. Esc, Enter and switching away are
-//! flags: more of them before a pump mean the same as one.
+//! registered with `MOD_NOREPEAT`, so holding it is one press. Esc, Enter, Space, Up and
+//! Down count only while the menu has the input and only on a new press (`lParam` bit 30
+//! clear): key auto-repeat is ignored, so a key already held when the menu opens does nothing
+//! until it is pressed again. They and switching away are flags: more of one before a pump
+//! mean the same as one.
 
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_ESCAPE, VK_RETURN,
+    RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, GetForegroundWindow, GetWindowLongW, IsWindow, SetForegroundWindow,
@@ -39,6 +40,8 @@ static PENDING: AtomicU8 = AtomicU8::new(0);
 const SESSION_END: u8 = 1;
 const DISMISS: u8 = 4;
 const ACTIVATE: u8 = 8;
+const PREVIOUS: u8 = 16;
+const NEXT: u8 = 32;
 /// Hotkey presses since the last pump, one toggle each.
 static TOGGLES: AtomicU32 = AtomicU32::new(0);
 /// Set only while the quick menu has the input.
@@ -52,6 +55,10 @@ pub(in crate::present::windows) struct Pumped {
     pub(in crate::present::windows) toggles: u32,
     pub(in crate::present::windows) dismiss: bool,
     pub(in crate::present::windows) activate: bool,
+    /// Up.
+    pub(in crate::present::windows) previous: bool,
+    /// Down.
+    pub(in crate::present::windows) next: bool,
 }
 
 /// Takes what the procedure saw since the last call. The session's end stays set.
@@ -62,6 +69,20 @@ pub(super) fn pending() -> Pumped {
         toggles: TOGGLES.swap(0, Ordering::SeqCst),
         dismiss: bits & DISMISS != 0,
         activate: bits & ACTIVATE != 0,
+        previous: bits & PREVIOUS != 0,
+        next: bits & NEXT != 0,
+    }
+}
+
+/// The flag a menu key sets, if it is one.
+fn menu_key(wparam: WPARAM) -> Option<u8> {
+    let key = u16::try_from(wparam).ok()?;
+    match key {
+        VK_ESCAPE => Some(DISMISS),
+        VK_RETURN | VK_SPACE => Some(ACTIVATE),
+        VK_UP => Some(PREVIOUS),
+        VK_DOWN => Some(NEXT),
+        _ => None,
     }
 }
 
@@ -90,12 +111,10 @@ pub(super) unsafe extern "system" fn procedure(
             note_hotkey();
             0
         }
-        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_ESCAPE) && !repeated(lparam) => {
-            note(DISMISS);
-            0
-        }
-        WM_KEYDOWN if interactive && wparam == WPARAM::from(VK_RETURN) && !repeated(lparam) => {
-            note(ACTIVATE);
+        WM_KEYDOWN if interactive && !repeated(lparam) && menu_key(wparam).is_some() => {
+            if let Some(bit) = menu_key(wparam) {
+                note(bit);
+            }
             0
         }
         WM_QUERYENDSESSION => 1,
@@ -222,5 +241,18 @@ mod tests {
         assert_eq!(second.toggles, 0);
         assert!(second.session_ending);
         assert!(!second.dismiss && !second.activate);
+        assert!(!second.previous && !second.next);
+    }
+
+    #[test]
+    fn the_menu_keys_are_told_apart() {
+        let key = |vk: u16| menu_key(WPARAM::from(vk));
+        assert_eq!(key(VK_ESCAPE), Some(DISMISS));
+        assert_eq!(
+            (key(VK_RETURN), key(VK_SPACE)),
+            (Some(ACTIVATE), Some(ACTIVATE))
+        );
+        assert_eq!((key(VK_UP), key(VK_DOWN)), (Some(PREVIOUS), Some(NEXT)));
+        assert_eq!(key(0x41), None);
     }
 }

@@ -30,6 +30,8 @@ dependencies are checked on Windows too, and the other way round.
 - Only permissive licenses are allowed (`[licenses] allow`). Nothing copyleft or weak-copyleft
   (GPL, LGPL, AGPL, MPL, EPL, CDDL, ...) goes on the list: a dependency that needs one is
   replaced, not allowed.
+- The allow-list is the same as `lapis-extensions-official`'s on purpose, so it may name a
+  license no crate here uses (ISC); `unused-allowed-license = "allow"` keeps that from warning.
 - Changing the allow-list needs a reason in the commit message (which crate needs the license,
   and why it is permissive).
 - Our own crates are `publish = false` and skipped (`[licenses.private] ignore = true`); they are
@@ -57,14 +59,14 @@ never reached, and every `mod name;` whose file is missing. It prints
 
 ## The lapis-core pin
 
-Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.9`**. In this
+Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.10`**. In this
 repo it appears in:
 
-- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.9`
-  and `core-ref: 'v0.1.0-beta.9'` (the `lapis-extpack` that packs and verifies releases).
+- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.10`
+  and `core-ref: 'v0.1.0-beta.10'` (the `lapis-extpack` that packs and verifies releases).
 - `.github/workflows/package-check.yml`: the default of `LAPIS_CORE_REF`. The repo variable
   `LAPIS_CORE_REF` overrides it, for package-check only.
-- The spec links in `docs/reference/` (`blob/v0.1.0-beta.9/...`).
+- The spec links in `docs/reference/` (`blob/v0.1.0-beta.10/...`).
 - `crates/lapis-hud-ipc/Cargo.toml`: the `lapis-ipc-types` git dependency, and its entry in
   `Cargo.lock` (pinned by tag).
 
@@ -79,7 +81,7 @@ nothing extra: `fixtures.rs` runs `cargo metadata --locked --offline`, takes the
 `manifest_path` of the `lapis-ipc-types` package Cargo.lock names and reads the fixtures beside
 it, in the checkout cargo made (`$CARGO_HOME/git/checkouts/lapis-core-*/<rev>/`) or in the
 local path of a `[patch]`. So the types and the fixtures are always one revision. The tests
-fail loudly when the folder is missing or has fewer than 30 fixtures.
+fail loudly when the folder is missing or has fewer than 44 fixtures.
 
 A `[patch]` (below) only works on top of a git source cargo can resolve: it can't stand in for
 a tag that isn't pushed yet (cargo resolves the original source first; checked with cargo

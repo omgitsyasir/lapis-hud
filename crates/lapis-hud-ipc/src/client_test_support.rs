@@ -99,6 +99,14 @@ impl Engine {
         server.send(&hello_ok(1)).await;
         server
     }
+
+    /// As [`Engine::welcome`], with `protocolMinor` `minor` in the answer (IPC 1.3).
+    pub(crate) async fn welcome_minor(&mut self, minor: u64) -> Server {
+        let mut server = self.accept().await;
+        server.read_hello().await;
+        server.send(&hello_ok_minor(1, minor)).await;
+        server
+    }
 }
 
 pub(crate) struct Server(BufReader<DuplexStream>);
@@ -113,6 +121,18 @@ impl Server {
         let mut line = String::new();
         self.0.read_line(&mut line).await.unwrap();
         serde_json::from_str(&line).unwrap()
+    }
+
+    /// Reads the client's own `sessionInfo` after hello (IPC 1.3): always id 1.
+    pub(crate) async fn read_boundary(&mut self) {
+        let wanted = json!({"jsonrpc": "2.0", "id": 1, "method": "sessionInfo", "params": {}});
+        assert_eq!(self.read_line().await, wanted);
+    }
+
+    /// Reads the boundary and answers it with [`boundary_info`].
+    pub(crate) async fn answer_boundary(&mut self) {
+        self.read_boundary().await;
+        self.answer(1, boundary_info()).await;
     }
 
     /// Answers query `id` with `result`.
@@ -153,6 +173,19 @@ pub(crate) fn hello_ok(version: u64) -> String {
     json!({"jsonrpc": "2.0", "id": 0, "result": result}).to_string()
 }
 
+/// [`hello_ok`] with `protocolMinor` (IPC 1.3).
+pub(crate) fn hello_ok_minor(version: u64, minor: u64) -> String {
+    let result = json!({"protocolVersion": version, "protocolMinor": minor,
+        "gameId": "game-1", "platform": "steam"});
+    json!({"jsonrpc": "2.0", "id": 0, "result": result}).to_string()
+}
+
+/// The result [`Server::answer_boundary`] answers with.
+pub(crate) fn boundary_info() -> Value {
+    json!({"startedAt": "2026-01-02T03:04:05Z", "playtimeSeconds": 60,
+        "totalPlaytimeSeconds": 600, "attributes": {}})
+}
+
 pub(crate) fn hello_refused(code: &str) -> String {
     let error = json!({"code": -32000, "message": code, "data": {"code": code}});
     json!({"jsonrpc": "2.0", "id": 0, "error": error}).to_string()
@@ -166,5 +199,6 @@ pub(crate) fn connected() -> ClientEvent {
     ClientEvent::Connected {
         game_id: "game-1".into(),
         platform: Some("steam".into()),
+        protocol_minor: None,
     }
 }

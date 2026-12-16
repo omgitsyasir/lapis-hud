@@ -69,6 +69,7 @@ fn live() -> HudState {
     let connected = ClientEvent::Connected {
         game_id: "game".into(),
         platform: None,
+        protocol_minor: None,
     };
     hud.apply(connected, secs(10));
     hud
@@ -166,7 +167,7 @@ fn an_engine_before_ipc_1_1_is_asked_no_more() {
     assert_eq!(view.snapshot, SnapshotState::Unavailable);
 
     // Another engine may know them.
-    menu.connected();
+    menu.connected(None);
     menu.tick(secs(70));
     assert_eq!(asked(&log), BOTH);
 }
@@ -183,6 +184,7 @@ fn values_load_then_show_in_whole_minutes() {
         playtime: secs(119),
         total_playtime: secs(3_659),
         game_name: None,
+        attributes: None,
     }));
     let view = menu.view(&hud, secs(10)).unwrap().menu;
     assert_eq!(view.total_playtime, Fetched::Known(secs(3_600)));

@@ -1,5 +1,5 @@
 //! What the quick menu asks the engine (IPC 1.1 `sessionInfo`, `achievementSummary` and
-//! `takeSnapshot`) and what comes back, in the HUD's own types.
+//! `takeSnapshot`, IPC 1.3 `setRunAttribute`) and what comes back, in the HUD's own types.
 
 use std::fmt;
 use std::time::Duration;
@@ -8,6 +8,7 @@ use lapis_ipc_types::{
     AchievementSummaryResult, InProgressAchievement, SessionInfoResult, MAX_IN_PROGRESS, MAX_RECENT,
 };
 
+use crate::attributes::RunAttributes;
 use crate::unlock::{filled, AchievementUnlock};
 
 /// The engine's account of the run's play session.
@@ -20,6 +21,9 @@ pub struct SessionInfo {
     /// Every device's total, this session included.
     pub total_playtime: Duration,
     pub game_name: Option<String>,
+    /// The run's attributes (IPC 1.3); `None` when the member is absent or `null` (an engine
+    /// below 1.3). A malformed one makes the whole answer unexpected.
+    pub attributes: Option<RunAttributes>,
 }
 
 /// An achievement on its way to being unlocked.
@@ -47,6 +51,7 @@ pub enum MenuRequestKind {
     SessionInfo,
     AchievementSummary,
     TakeSnapshot,
+    SetRunAttribute,
 }
 
 /// Something the menu asks the engine.
@@ -54,7 +59,14 @@ pub enum MenuRequestKind {
 pub enum MenuRequest {
     SessionInfo,
     AchievementSummary,
-    TakeSnapshot { label: Option<String> },
+    TakeSnapshot {
+        label: Option<String>,
+    },
+    /// Sets run attribute `key` (IPC 1.3); `None` removes it, sent as `null`.
+    SetRunAttribute {
+        key: String,
+        value: Option<String>,
+    },
 }
 
 impl MenuRequest {
@@ -63,6 +75,7 @@ impl MenuRequest {
             Self::SessionInfo => MenuRequestKind::SessionInfo,
             Self::AchievementSummary => MenuRequestKind::AchievementSummary,
             Self::TakeSnapshot { .. } => MenuRequestKind::TakeSnapshot,
+            Self::SetRunAttribute { .. } => MenuRequestKind::SetRunAttribute,
         }
     }
 }
@@ -73,6 +86,8 @@ pub enum MenuAnswer {
     SessionInfo(SessionInfo),
     AchievementSummary(AchievementSummary),
     SnapshotScheduled,
+    /// Every attribute of the run after a `setRunAttribute`.
+    RunAttributes(RunAttributes),
     Failed {
         kind: MenuRequestKind,
         failure: QueryFailure,
@@ -82,7 +97,8 @@ pub enum MenuAnswer {
 /// Why a query got no answer to use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryFailure {
-    /// The engine predates IPC 1.1 (`-32601`).
+    /// The engine predates the method (`-32601`): IPC 1.1 for the menu's queries, 1.3 for
+    /// `setRunAttribute`.
     Unsupported,
     /// The engine said no; `code` is its `data.code`, or the numeric code without one.
     /// `ipc.rateLimited` also comes from the HUD's own limits, without anything sent.
@@ -115,6 +131,7 @@ impl SessionInfo {
             playtime: Duration::from_secs(result.playtime_seconds),
             total_playtime: Duration::from_secs(result.total_playtime_seconds),
             game_name: filled(result.game_name),
+            attributes: result.attributes.map(RunAttributes::from_map),
         }
     }
 }

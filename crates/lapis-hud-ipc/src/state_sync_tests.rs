@@ -42,6 +42,7 @@ fn connected() -> ClientEvent {
     ClientEvent::Connected {
         game_id: "game".into(),
         platform: None,
+        protocol_minor: None,
     }
 }
 

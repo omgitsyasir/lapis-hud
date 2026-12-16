@@ -184,3 +184,57 @@ fn a_stopped_client_ends_the_hud_with_queries_waiting() {
     let exit = Flow::Exit(Exit::Stopped(StopReason::RunOver));
     assert_eq!(app.handle(stopped, Duration::ZERO), exit);
 }
+
+#[test]
+fn an_attribute_change_neither_opens_the_menu_nor_draws() {
+    let mut app = asking();
+    let connected = ClientEvent::Connected {
+        game_id: "game".into(),
+        platform: None,
+        protocol_minor: Some(3),
+    };
+    app.handle(Msg::Client(connected), Duration::ZERO);
+    let private = [("private", "true")].into_iter().collect();
+    let changed = Msg::Client(ClientEvent::RunAttributesChanged(private));
+    assert_eq!(app.handle(changed, Duration::ZERO), Flow::Continue);
+    assert!(!app.menu_open() && app.is_idle());
+    assert!(app.frame(Duration::ZERO).0.is_empty());
+    // Shown once the menu opens.
+    toggle(&mut app, Duration::ZERO);
+    let menu = app.frame(Duration::ZERO).0.menu.unwrap().menu;
+    let private = menu.private.unwrap().private;
+    assert_eq!(private, lapis_hud_ipc::Fetched::Known(true));
+}
+
+#[test]
+fn the_boundary_answer_fills_the_menu_before_it_opens() {
+    let mut app = asking();
+    let connected = ClientEvent::Connected {
+        game_id: "game".into(),
+        platform: None,
+        protocol_minor: Some(3),
+    };
+    app.handle(Msg::Client(connected), Duration::ZERO);
+    app.handle(Msg::Client(ClientEvent::ArrivalEnded), Duration::ZERO);
+    // The answer to the client's own sessionInfo after hello (IPC 1.3), the menu closed.
+    let info = lapis_hud_ipc::SessionInfo {
+        started_at: "2026-01-02T03:04:05Z".into(),
+        playtime: Duration::from_secs(754),
+        total_playtime: Duration::from_secs(36_754),
+        game_name: Some("Example Game".into()),
+        attributes: Some([("private", "true")].into_iter().collect()),
+    };
+    let info = answered(lapis_hud_ipc::MenuAnswer::SessionInfo(info));
+    assert_eq!(app.handle(info, Duration::ZERO), Flow::Continue);
+    assert!(!app.menu_open() && app.is_idle());
+
+    toggle(&mut app, Duration::ZERO);
+    let menu = app.frame(Duration::ZERO).0.menu.unwrap().menu;
+    assert_eq!(menu.title.as_deref(), Some("Example Game"));
+    // 754 s and 36 754 s, shown to the whole minute.
+    assert_eq!(menu.session_playtime, Some(Duration::from_secs(720)));
+    let total = lapis_hud_ipc::Fetched::Known(Duration::from_secs(36_720));
+    assert_eq!(menu.total_playtime, total);
+    let private = menu.private.unwrap().private;
+    assert_eq!(private, lapis_hud_ipc::Fetched::Known(true));
+}

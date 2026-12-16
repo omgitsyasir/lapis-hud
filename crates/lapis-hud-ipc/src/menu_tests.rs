@@ -23,6 +23,7 @@ fn connected(platform: Option<&str>) -> ClientEvent {
     ClientEvent::Connected {
         game_id: "game-1".into(),
         platform: platform.map(str::to_owned),
+        protocol_minor: None,
     }
 }
 
@@ -36,6 +37,7 @@ fn info() -> SessionInfo {
         playtime: secs(600),
         total_playtime: secs(36_000),
         game_name: Some("A Game".into()),
+        attributes: None,
     }
 }
 
@@ -153,7 +155,7 @@ fn a_failure_keeps_what_is_known_and_ends_loading() {
     assert_eq!(menu.total_playtime, Fetched::Known(secs(36_000)));
     assert_eq!(menu.progress, Fetched::Unavailable);
     // A new connection asks again.
-    answers.connected();
+    answers.connected(None);
     let menu = QuickMenu::build(&hud, &answers, secs(20));
     assert_eq!(menu.progress, Fetched::Loading);
 }
@@ -172,7 +174,7 @@ fn an_engine_without_the_queries_makes_all_three_unavailable_until_reconnected()
     assert_eq!(menu.snapshot, SnapshotState::Unavailable);
     assert!(!answers.snapshot_requested());
 
-    answers.connected();
+    answers.connected(None);
     assert_eq!(answers.snapshot(), &SnapshotState::Ready);
     assert_eq!(
         QuickMenu::build(&hud, &answers, secs(20)).progress,

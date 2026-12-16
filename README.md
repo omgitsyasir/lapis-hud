@@ -35,7 +35,7 @@ licenses/Inter-OFL.txt
   Build the tool with `cargo build --release -p lapis-extpack` in `lapis-core` at the pinned tag.
 - The `package-check` workflow packs and verifies both platforms on every push and pull request;
   no key is involved. The repo variable `LAPIS_CORE_REF` selects the `lapis-core` ref used to
-  build `lapis-extpack` (default `v0.1.0-beta.9`, the same tag the release workflow uses).
+  build `lapis-extpack` (default `v0.1.0-beta.10`, the same tag the release workflow uses).
 
 ### Release flow
 

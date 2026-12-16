@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use crate::arrival::ArrivalWatch;
 use crate::linger::{linger_deadline, POST_EXIT_LINGER};
 use crate::session_log::SessionLog;
 use crate::sync::{toasts_saves, SavesSync, SyncDataset, SyncToast};
@@ -55,8 +56,10 @@ pub struct HudState {
     suspended: bool,
     held: bool,
     session: SessionLog,
-    /// The latest saves state of the run, kept through reconnects: stale beats blank.
+    /// The latest saves state of the run, kept through reconnects (stale beats blank) until
+    /// a connection of IPC 1.3 or later ends its arrival without telling it: settled.
     saves: Option<SavesSync>,
+    arrival: ArrivalWatch,
     /// When the last connection was lost, while no other has been made since.
     closed_at: Option<Duration>,
     visible: VecDeque<Toast>,
@@ -84,6 +87,7 @@ impl HudState {
             held: false,
             session: SessionLog::default(),
             saves: None,
+            arrival: ArrivalWatch::default(),
             closed_at: None,
             visible: VecDeque::new(),
             pending: VecDeque::new(),
@@ -155,7 +159,12 @@ impl HudState {
         // An event only adds toasts to the screen or clears it, so their number will do.
         let before = (self.connection.clone(), self.suspended, self.visible.len());
         match event {
-            ClientEvent::Connected { game_id, platform } => {
+            ClientEvent::Connected {
+                game_id,
+                platform,
+                protocol_minor,
+            } => {
+                self.arrival.connected(protocol_minor);
                 self.connection = Connection::Connected { game_id, platform };
                 self.suspended = false;
                 self.closed_at = None;
@@ -165,6 +174,7 @@ impl HudState {
             }
             ClientEvent::SyncStateChanged(update) => {
                 if update.dataset == Some(SyncDataset::Saves) {
+                    self.arrival.told_saves();
                     let next = SavesSync {
                         state: update.state,
                         remote: update.remote,
@@ -179,17 +189,25 @@ impl HudState {
             ClientEvent::ConflictDetected { dataset } => {
                 self.enqueue(ToastContent::Sync(SyncToast::Conflict { dataset }));
             }
+            // Settled, never a toast: the menu's Saves row hides again.
+            ClientEvent::ArrivalEnded => {
+                if self.arrival.ended() {
+                    self.saves = None;
+                }
+            }
             ClientEvent::Suspended => self.suspended = true,
             ClientEvent::Resumed => self.suspended = false,
             // The quick menu's business.
-            ClientEvent::MenuAnswer(_) => {}
+            ClientEvent::MenuAnswer(_) | ClientEvent::RunAttributesChanged(_) => {}
             ClientEvent::Disconnected => {
+                self.arrival.disconnected();
                 self.connection = Connection::Disconnected;
                 // Whether the game still is can no longer be known.
                 self.suspended = false;
                 self.closed_at = Some(now);
             }
             ClientEvent::Stopped(reason) => {
+                self.arrival.disconnected();
                 self.connection = Connection::Stopped(reason);
                 self.suspended = false;
                 let run_ended = matches!(reason, StopReason::RunOver | StopReason::Unreachable);
@@ -265,3 +283,11 @@ mod tests;
 #[cfg(test)]
 #[path = "state_sync_tests.rs"]
 mod sync_tests;
+
+#[cfg(test)]
+#[path = "state_arrival_tests.rs"]
+mod arrival_tests;
+
+#[cfg(test)]
+#[path = "state_settle_tests.rs"]
+mod settle_tests;

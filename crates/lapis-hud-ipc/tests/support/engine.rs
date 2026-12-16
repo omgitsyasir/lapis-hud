@@ -102,3 +102,21 @@ pub async fn welcome<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> BufReader<
     stream.write_all(answer.as_bytes()).await.unwrap();
     stream
 }
+
+/// Reads the hello and lets the client in with `protocolMinor` `minor` (IPC 1.3), saying
+/// nothing more.
+pub async fn welcome_minor<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    minor: u32,
+) -> BufReader<S> {
+    let mut stream = BufReader::new(stream);
+    let mut hello = String::new();
+    stream.read_line(&mut hello).await.unwrap();
+    assert!(hello.contains(TOKEN) && hello.ends_with('\n'));
+    let hello: serde_json::Value = serde_json::from_str(&hello).unwrap();
+    let result = serde_json::json!({"protocolVersion": 1, "protocolMinor": minor, "gameId": "g"});
+    let answer = serde_json::json!({"jsonrpc": "2.0", "id": hello["id"], "result": result});
+    let answer = format!("{answer}\n");
+    stream.write_all(answer.as_bytes()).await.unwrap();
+    stream
+}

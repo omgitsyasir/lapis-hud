@@ -13,6 +13,7 @@ use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 
 mod input;
+mod keys;
 mod screen;
 mod setup;
 

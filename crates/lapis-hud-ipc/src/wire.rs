@@ -2,11 +2,14 @@
 //! makes of what the engine says.
 
 use lapis_ipc_types::{
-    AchievementUnlockedNotice, EmptyParams, ErrorObject, HelloParams, HelloResult, Invalid, Method,
-    NotificationMethod, Request, Response, TakeSnapshotParams, Validate, JSONRPC, PROTOCOL_VERSION,
+    is_attribute_key, AchievementUnlockedNotice, EmptyParams, ErrorObject, HelloParams,
+    HelloResult, Invalid, Method, NotificationMethod, Request, Response,
+    RunAttributesChangedNotice, SetRunAttributeParams, TakeSnapshotParams, Validate, JSONRPC,
+    MAX_ATTRIBUTE_VALUE, PROTOCOL_VERSION,
 };
 use serde_json::{Map, Value};
 
+use crate::attributes::RunAttributes;
 use crate::config::Token;
 use crate::query::MenuRequest;
 use crate::sync::{self, SyncDataset, SyncUpdate};
@@ -22,6 +25,8 @@ pub(crate) enum ServerNotification {
     Resumed,
     SyncStateChanged(SyncUpdate),
     ConflictDetected(SyncDataset),
+    /// IPC 1.3: every attribute of the run.
+    RunAttributesChanged(RunAttributes),
 }
 
 /// One line from the engine.
@@ -31,6 +36,8 @@ pub(crate) enum Incoming {
         protocol_version: u32,
         game_id: String,
         platform: Option<String>,
+        /// `protocolMinor`, since IPC 1.3; `None` from older engines.
+        protocol_minor: Option<u32>,
     },
     HelloError {
         code: Option<String>,
@@ -59,10 +66,10 @@ pub(crate) fn encode_hello(token: &Token) -> Vec<u8> {
     line(serde_json::to_value(hello))
 }
 
-/// A query as a line, with its newline. `params` is always there, `{}` when empty. A label
-/// over the bounds is refused here, before anything is sent.
-pub(crate) fn encode_query(id: u64, request: &MenuRequest) -> Result<Vec<u8>, Invalid> {
-    let id = Some(Value::from(id));
+/// A query as a line, with its newline. `params` is always there, `{}` when empty. A label,
+/// or an attribute key or value, over the bounds is refused here, before anything is sent.
+pub(crate) fn encode_query(number: u64, request: &MenuRequest) -> Result<Vec<u8>, Invalid> {
+    let id = Some(Value::from(number));
     let empty = |method: Method| {
         let request = Request::new(id.clone(), method.as_str(), Some(EmptyParams {}));
         line(serde_json::to_value(request))
@@ -70,6 +77,26 @@ pub(crate) fn encode_query(id: u64, request: &MenuRequest) -> Result<Vec<u8>, In
     Ok(match request {
         MenuRequest::SessionInfo => empty(Method::SessionInfo),
         MenuRequest::AchievementSummary => empty(Method::AchievementSummary),
+        MenuRequest::SetRunAttribute { key, value } => {
+            // The engine checks these too (`run.invalidAttribute`); the HUD never sends one
+            // it knows is refused. `value` is always written: `null` removes the attribute.
+            if !is_attribute_key(key) {
+                return Err(Invalid::new("key", "is not a valid attribute key"));
+            }
+            if value
+                .as_ref()
+                .is_some_and(|value| value.len() > MAX_ATTRIBUTE_VALUE)
+            {
+                return Err(Invalid::new("value", "is longer than 256 bytes"));
+            }
+            let mut params = SetRunAttributeParams {
+                key: key.clone(),
+                value: value.clone(),
+            };
+            params.validate()?;
+            let method = Method::SetRunAttribute.as_str();
+            line(serde_json::to_value(Request::new(id, method, Some(params))))
+        }
         MenuRequest::TakeSnapshot { label } => {
             let mut params = TakeSnapshotParams {
                 label: label.clone(),
@@ -142,6 +169,7 @@ fn hello(response: Response<Value>, error: Option<ErrorObject>) -> Incoming {
             protocol_version: result.protocol_version,
             game_id: result.game_id,
             platform: crate::unlock::filled(result.platform),
+            protocol_minor: result.protocol_minor,
         },
         Err(_) => Incoming::Ignored,
     }
@@ -162,10 +190,10 @@ fn error_object(error: &Value) -> ErrorObject {
 
 fn notification(message: &Map<String, Value>) -> Incoming {
     let method = message.get("method").and_then(Value::as_str);
+    let params = || message.get("params").cloned().unwrap_or(Value::Null);
     let Some(method) = method.and_then(NotificationMethod::from_name) else {
         return Incoming::Ignored;
     };
-    let params = || message.get("params").cloned().unwrap_or(Value::Null);
     let told = match method {
         NotificationMethod::AchievementUnlocked => {
             let notice = serde_json::from_value::<AchievementUnlockedNotice>(params()).ok();
@@ -184,6 +212,14 @@ fn notification(message: &Map<String, Value>) -> Incoming {
             Some(dataset) => ServerNotification::ConflictDetected(dataset),
             None => return Incoming::Ignored,
         },
+        NotificationMethod::RunAttributesChanged => {
+            match serde_json::from_value::<RunAttributesChangedNotice>(params()) {
+                Ok(notice) => ServerNotification::RunAttributesChanged(RunAttributes::from_map(
+                    notice.attributes,
+                )),
+                Err(_) => return Incoming::Ignored,
+            }
+        }
     };
     Incoming::Notification(told)
 }
@@ -196,6 +232,7 @@ impl From<ServerNotification> for crate::ClientEvent {
             ServerNotification::Resumed => Self::Resumed,
             ServerNotification::SyncStateChanged(update) => Self::SyncStateChanged(update),
             ServerNotification::ConflictDetected(dataset) => Self::ConflictDetected { dataset },
+            ServerNotification::RunAttributesChanged(map) => Self::RunAttributesChanged(map),
         }
     }
 }
@@ -203,3 +240,7 @@ impl From<ServerNotification> for crate::ClientEvent {
 #[cfg(test)]
 #[path = "wire_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "wire_attribute_tests.rs"]
+mod attribute_tests;
