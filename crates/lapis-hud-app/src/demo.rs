@@ -1,4 +1,5 @@
-//! Made-up unlocks, to see the toasts without a game.
+//! Made-up unlocks and save-sync news, to see the toasts without a game: every kind of
+//! unlock, then a finished sync, a failed one and a save conflict.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,10 @@ use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::Duration;
 
-use lapis_hud_ipc::{AchievementUnlock, ClientEvent, Rarity};
+use lapis_hud_ipc::{
+    AchievementUnlock, ClientEvent, Rarity, SavesSync, SyncDataset, SyncState, SyncToast,
+    SyncUpdate, ToastContent,
+};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 
 use crate::app::Msg;
@@ -92,21 +96,61 @@ pub fn unlocks(icon: &Path) -> Vec<AchievementUnlock> {
     ]
 }
 
-/// Sends the unlocks from a thread of their own, then lets go of `inbox`.
+/// The saves' sync, as the engine would tell of it: synced, failed, then a conflict.
+pub fn sync_events() -> Vec<ClientEvent> {
+    let saves = |state, remote: Option<&str>, code: Option<&str>| {
+        ClientEvent::SyncStateChanged(SyncUpdate {
+            state,
+            dataset: Some(SyncDataset::Saves),
+            remote: remote.map(str::to_owned),
+            code: code.map(str::to_owned),
+        })
+    };
+    vec![
+        saves(SyncState::Synced, Some("My bucket"), None),
+        saves(SyncState::Error, None, Some("remote.auth-required")),
+        ClientEvent::ConflictDetected {
+            dataset: SyncDataset::Saves,
+        },
+    ]
+}
+
+/// The toasts [`sync_events`] make.
+fn sync_toasts() -> Vec<SyncToast> {
+    let toast = |event| match event {
+        ClientEvent::SyncStateChanged(update) => Some(SyncToast::Saves(SavesSync {
+            state: update.state,
+            remote: update.remote,
+            code: update.code,
+        })),
+        ClientEvent::ConflictDetected { dataset } => Some(SyncToast::Conflict { dataset }),
+        _ => None,
+    };
+    sync_events().into_iter().filter_map(toast).collect()
+}
+
+/// Sends the unlocks and then the sync news from a thread of their own, then lets go of
+/// `inbox`.
 pub fn play(inbox: Sender<Msg>, icon: &Path) -> io::Result<()> {
     let unlocks = unlocks(icon);
+    let first_sync = unlocks.len();
+    let events: Vec<ClientEvent> = unlocks
+        .into_iter()
+        .map(ClientEvent::AchievementUnlocked)
+        .chain(sync_events())
+        .collect();
     thread::Builder::new()
         .name("lapis-hud-demo".into())
         .spawn(move || {
-            for (place, unlock) in unlocks.into_iter().enumerate() {
-                // Three one by one, then the rest at once.
+            for (place, event) in events.into_iter().enumerate() {
+                // Three one by one, then the rest at once; then the sync a second apart.
                 let pause = match place {
                     0..=2 => 1000,
                     3 => 2000,
+                    _ if place >= first_sync => 1000,
                     _ => 0,
                 };
                 thread::sleep(Duration::from_millis(pause));
-                let event = ClientEvent::AchievementUnlocked(unlock);
                 if inbox.send(Msg::Client(event)).is_err() {
                     return;
                 }
@@ -115,14 +159,18 @@ pub fn play(inbox: Sender<Msg>, icon: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Draws all the unlocks, settled, into a PNG at `file`.
+/// Draws all the unlocks and sync toasts, settled, into a PNG at `file`.
 pub fn snapshot(file: &Path) -> Result<(), String> {
     let icon = Icon::create().map_err(|error| format!("can't write the icon: {error}"))?;
+    let unlocks = unlocks(icon.path())
+        .into_iter()
+        .map(ToastContent::Achievement);
+    let syncs = sync_toasts().into_iter().map(ToastContent::Sync);
     let toasts = (1..)
-        .zip(unlocks(icon.path()))
-        .map(|(id, achievement)| ToastView {
+        .zip(unlocks.chain(syncs))
+        .map(|(id, content)| ToastView {
             id,
-            achievement,
+            content,
             opacity: 1.0,
             slide: 0.0,
         })

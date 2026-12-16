@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::query::{
     AchievementSummary, InProgress, MenuAnswer, MenuRequestKind, QueryFailure, SessionInfo,
 };
-use crate::{AchievementUnlock, Connection, HudState};
+use crate::{AchievementUnlock, Connection, HudState, SavesSync};
 
 /// Unlocks the menu lists.
 pub const RECENT_SHOWN: usize = 5;
@@ -213,6 +213,9 @@ pub struct QuickMenu {
     pub recent: Vec<AchievementUnlock>,
     pub in_progress: Fetched<Vec<InProgress>>,
     pub snapshot: SnapshotState,
+    /// How the sync of the game's saves stands, as last told this run; `None` until a
+    /// `syncStateChanged` about the saves arrives. Kept through reconnects.
+    pub saves_sync: Option<SavesSync>,
 }
 
 impl QuickMenu {
@@ -252,6 +255,7 @@ impl QuickMenu {
             recent,
             in_progress: answers.fetched(in_progress, 1, failed.1, live),
             snapshot: answers.snapshot.clone(),
+            saves_sync: hud.saves_sync().cloned(),
         }
     }
 }

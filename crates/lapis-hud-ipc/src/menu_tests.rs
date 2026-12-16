@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    ClientEvent, HudOptions, MenuRequest, NoQueries, QuickMenuSource, Rarity, RECENT_LIMIT,
+    ClientEvent, HudOptions, MenuRequest, NoQueries, QuickMenuSource, Rarity, SyncDataset,
+    SyncState, RECENT_LIMIT,
 };
 
 const fn secs(seconds: u64) -> Duration {
@@ -249,4 +250,33 @@ fn no_queries_supports_nothing() {
     let request = MenuRequest::TakeSnapshot { label: None };
     assert_eq!(request.kind(), MenuRequestKind::TakeSnapshot);
     assert!(!source.request(request));
+}
+
+#[test]
+fn the_menu_shows_the_latest_saves_state() {
+    let answers = MenuAnswers::new(|_| true);
+    let mut hud = live();
+    assert_eq!(QuickMenu::build(&hud, &answers, secs(11)).saves_sync, None);
+
+    let sync = |state, dataset| {
+        ClientEvent::SyncStateChanged(crate::SyncUpdate {
+            state,
+            dataset: Some(dataset),
+            remote: Some("My bucket".into()),
+            code: None,
+        })
+    };
+    hud.apply(sync(SyncState::Synced, SyncDataset::Saves), secs(12));
+    let synced = SavesSync {
+        state: SyncState::Synced,
+        remote: Some("My bucket".into()),
+        code: None,
+    };
+    let menu = QuickMenu::build(&hud, &answers, secs(12));
+    assert_eq!(menu.saves_sync.as_ref(), Some(&synced));
+
+    hud.apply(sync(SyncState::Syncing, SyncDataset::Playtime), secs(13));
+    hud.apply(ClientEvent::Disconnected, secs(14));
+    let menu = QuickMenu::build(&hud, &answers, secs(14));
+    assert_eq!(menu.saves_sync, Some(synced));
 }

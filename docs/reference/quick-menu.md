@@ -43,6 +43,7 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 | Recent unlocks | `recent` from `achievementSummary`; before its first answer, the [`achievementUnlocked`](ipc.md#achievementunlocked) notifications seen this run, newest first: 10 kept, 5 shown; one unlocked again moves to the top. `No unlocks yet this session` when there are none |
 | In progress | `inProgress` from `achievementSummary`; `Nothing in progress` when empty |
 | Take snapshot | [`takeSnapshot`](ipc.md#takesnapshot), on Enter (see below) |
+| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, in the Session section under Total playtime: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one only on a change), and kept through reconnects. The value is cleaned and shortened with an ellipsis to fit beside its label |
 
 An engine-fed value is drawn as `…` while it is being asked for for the first time on this
 connection, and as `Unavailable` when it can't be had: no engine (`--demo`), an engine before
@@ -79,6 +80,9 @@ The snapshot button:
 - A lost connection closes the menu; the queries waiting are answered as lost first. An
   answer that arrives after the menu closed only updates the values; it never opens the menu
   or takes input. The end of the run ends the HUD at once: nothing waits for an answer.
+  When sync toasts keep the HUD up a little after the run's connection closed (see
+  [ipc.md](ipc.md#connection-lifecycle)), the menu stays closed and the hotkey does nothing
+  meanwhile.
 
 ## The seam for engine data
 

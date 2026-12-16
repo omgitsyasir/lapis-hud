@@ -2,7 +2,7 @@
 
 Free-form notes on how the HUD behaves on each system. Not entry-checked by `just docs-check`.
 The companion rules are the engine's:
-[lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md).
+[lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md).
 
 ## Never taking focus
 
@@ -42,16 +42,28 @@ renderer can replace the presenter without touching the IPC or the state.
 
 ## Exiting in time
 
-When the game exits the HUD has
-[5 seconds to exit](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md#lifecycle)
-before the engine kills it. The engine closes the run's connections only once its clean-up
-after the game is done, so a long clean-up leaves less of that time, or none.
+The engine [stops a companion](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#lifecycle)
+5 seconds after the run's connections close, and never later than 15 seconds after the game's
+exit. The connections close when the clean-up after the game ends; that clean-up includes the
+sync of the game's saves, which is capped at 10 s from the exit and is reported over the IPC
+until then ([IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12)). Before closing, core
+lets queued lines be read for up to 1 s (`lapis-rpc`'s write linger; not in the spec text).
 
 After the connection ends the client looks for the engine for at most 1.5 s
 (`reconnect_window`); 2 refusals in that time (the engine has forgotten the run and closes
 without a word) mean `Stopped(RunOver)`, and running out of time means `Stopped(Unreachable)`.
-On any `Stopped` the HUD exits at once, without waiting for toasts on screen. So it is normally
-gone well within the budget.
+
+- **Without sync toasts** on screen or waiting, the HUD exits at once on any `Stopped`, without
+  waiting for achievement toasts. So it is normally gone well within the budget.
+- **With sync toasts** left (since 0.4.0), after a lost connection and for `RunOver` or
+  `Unreachable` only, it stays until they are gone and at most 3 s (`POST_EXIT_LINGER`) after
+  it saw the connection close, then exits 0. The 3 s are the 5 s grace (`COMPANION_GRACE`) less
+  a 2 s margin (`LINGER_MARGIN`, `crates/lapis-hud-ipc/src/linger.rs`): the HUD can't see the
+  game's exit, only its own connection's end, a little after the engine closed it; and the
+  15 s cap can cut the grace, as the connections may close as late as exit + 11 s (10 s of
+  clean-up and 1 s of flush), which leaves exit + 15 s = close + 4 s. Ending at close + 3 s
+  stays 1 s inside that, with time for the window to go away. The deadline is pure: it never
+  waits for anything else, and a signal still ends it at once.
 
 - **Signals:** SIGTERM, SIGINT and SIGHUP on Unix; Ctrl-C, Ctrl-Break, close, logoff and
   shutdown console events on Windows. Each ends the HUD with exit code 0.
@@ -59,7 +71,7 @@ gone well within the budget.
 - **Engine shutdown:** the engine kills its companions at once, although the game keeps
   running.
 - **Engine crash:** a companion left behind
-  [reconnects](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#reconnecting)
+  [reconnects](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)
   with the same token, within the 1.5 s window; a later engine starts no new companion for a
   game that is still running.
 
@@ -86,7 +98,7 @@ log is set up).
 
 The HUD is a native program. A companion is started beside a game run through Wine or Proton
 too, and gets `LAPIS_IPC_ENDPOINT` and `LAPIS_IPC_TOKEN` although the game gets neither
-([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md#what-it-is-given)).
+([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given)).
 
 ## Windows
 

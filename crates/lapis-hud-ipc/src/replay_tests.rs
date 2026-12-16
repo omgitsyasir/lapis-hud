@@ -257,3 +257,6 @@ async fn an_unknown_token_is_a_refusal() {
     }
     assert_eq!(run.next().await, ClientEvent::Stopped(StopReason::Rejected));
 }
+
+#[path = "replay_sync_tests.rs"]
+mod sync;

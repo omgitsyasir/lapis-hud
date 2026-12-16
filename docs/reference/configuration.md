@@ -4,7 +4,7 @@ Everything the HUD reads from its environment and command line, and the files it
 names are the tables in `crates/lapis-hud-ipc/src/surface.rs` (`ENV_VARS`) and
 `crates/lapis-hud-app/src/surface.rs` (`ENV_VARS`, `CLI_FLAGS`, `FILES`). A companion is
 started by the engine with no arguments and a cleared environment
-([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md#what-it-is-given)).
+([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given)).
 
 Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY` and
 `XAUTHORITY` are read by the X11 library on Linux, not by the HUD itself; see
@@ -32,8 +32,8 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ```
 
 - **Notes:** Set by the engine
-  ([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md#what-it-is-given),
-  [finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#finding-the-engine)).
+  ([spec: what it is given](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given),
+  [finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#finding-the-engine)).
   The check keeps the token from being sent to a remote pipe. Never logged.
   `crates/lapis-hud-ipc/src/config.rs`.
 
@@ -54,7 +54,7 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ```
 
 - **Notes:** Set by the engine, the same token as the game's
-  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md#what-it-is-given)).
+  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given)).
   Never logged; `Debug` shows `Token(..)`. `crates/lapis-hud-ipc/src/config.rs`.
 
 ### `LAPIS_EXTENSION_DATA_DIR`
@@ -72,7 +72,7 @@ Not entries: `LAPIS_EXTENSION_ID` is given by the engine but not read. `DISPLAY`
   ```
 
 - **Notes:** Set by the engine; it is also the companion's working folder
-  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md#what-it-is-given)).
+  ([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given)).
   Read in `crates/lapis-hud-app/src/main.rs`.
 
 ### `LAPIS_HUD_MENU_HOTKEY`
@@ -122,10 +122,13 @@ command line is read before the log is set up, so the usage line never goes to `
 - **Params:** None. May be combined with `--headless`.
 - **Result:** Shows eight made-up unlocks (one of each rarity, one without a description, a
   missing icon, a very long title): 1 s before each of the first three, 2 s before the fourth,
-  then the other four at once, and exits once all are gone. Needs no engine and no Lapis variables.
+  then the other four at once. Then, 1 s apart, three sync toasts (since 0.4.0): saves synced
+  to `My bucket`, a failed sync with the code `remote.auth-required`, and a save conflict. It
+  exits once all are gone. Needs no engine and no Lapis variables.
 - **Errors:** Exit 1 if no presenter can be made or `can't write the icon: <error>`; exit 2 on a
   bad command line.
-- **Events:** Feeds `ClientEvent::AchievementUnlocked` into the HUD as the engine would.
+- **Events:** Feeds `ClientEvent::AchievementUnlocked`, then `ClientEvent::SyncStateChanged`
+  and `ClientEvent::ConflictDetected`, into the HUD as the engine would.
 - **Example:**
 
   ```text
@@ -141,8 +144,8 @@ command line is read before the log is set up, so the usage line never goes to `
 
 - **Since:** 0.1.0
 - **Params:** `<file.png>`: where to write the picture; required.
-- **Result:** Draws the demo toasts, settled, at scale 1 into a PNG and exits. Opens no window
-  and needs no display.
+- **Result:** Draws the demo toasts, settled, at scale 1 into a PNG and exits: the eight
+  unlocks, then the three sync toasts (since 0.4.0). Opens no window and needs no display.
 - **Errors:** Exit 1 with `can't write the snapshot: <error>`, `can't write the icon: <error>`
   or a font error; exit 2 (usage) without a file name.
 - **Events:** None.

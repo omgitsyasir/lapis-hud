@@ -19,6 +19,9 @@ pub const TEXT_SECONDARY: Rgb = Rgb(0xc3, 0xc7, 0xd1);
 pub const ACCENT: Rgb = Rgb(0x74, 0x9b, 0xff);
 pub const ACCENT_FG: Rgb = Rgb(0x09, 0x0d, 0x16);
 pub const ERROR: Rgb = Rgb(0xef, 0x44, 0x44);
+/// Sync toasts' status discs: `installed`, and `warn` for offline and conflicts.
+pub const SUCCESS: Rgb = Rgb(0x22, 0xc5, 0x5e);
+pub const WARN: Rgb = Rgb(0xf5, 0x9e, 0x0b);
 /// The scrim is `bg-canvas` at 70%.
 pub const SCRIM_ALPHA: f32 = 0.7;
 
@@ -29,6 +32,8 @@ pub const PADDING: f32 = 14.0;
 pub const ICON_SIZE: f32 = 48.0;
 pub const ICON_RADIUS: f32 = 6.0;
 pub const ICON_GAP: f32 = 12.0;
+/// The disc a sync toast shows in the icon's place.
+pub const STATUS_DOT: f32 = 16.0;
 pub const STACK_GAP: f32 = 8.0;
 /// Between the stack and the edges of the screen.
 pub const EDGE: f32 = 16.0;

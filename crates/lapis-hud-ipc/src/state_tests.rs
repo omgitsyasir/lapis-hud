@@ -1,4 +1,5 @@
 use super::*;
+use crate::AchievementUnlock;
 
 const fn secs(seconds: u64) -> Duration {
     Duration::from_secs(seconds)
@@ -14,7 +15,10 @@ fn unlock(name: &str) -> ClientEvent {
 fn shown(state: &HudState) -> Vec<&str> {
     state
         .visible()
-        .map(|toast| toast.achievement().api_name.as_str())
+        .map(|toast| match toast.content() {
+            ToastContent::Achievement(unlock) => unlock.api_name.as_str(),
+            ToastContent::Sync(_) => "sync",
+        })
         .collect()
 }
 
@@ -23,6 +27,7 @@ fn small() -> HudState {
         max_visible: 2,
         max_pending: 2,
         toast_duration: secs(6),
+        ..HudOptions::default()
     })
 }
 

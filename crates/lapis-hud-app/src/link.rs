@@ -89,8 +89,11 @@ impl Notes {
                 }
                 failure => log::line(&format!("query {kind:?} failed: {failure}")),
             },
+            // Nothing of a sync notice is logged: the remote is a name the user chose.
             ClientEvent::MenuAnswer(_)
             | ClientEvent::AchievementUnlocked(_)
+            | ClientEvent::SyncStateChanged(_)
+            | ClientEvent::ConflictDetected { .. }
             | ClientEvent::Suspended
             | ClientEvent::Resumed => {}
         }

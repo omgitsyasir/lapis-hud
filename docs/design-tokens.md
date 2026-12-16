@@ -95,6 +95,12 @@ linear. With reduced motion on, every transition and animation is off.
 - Enter 300 ms `ease` (fade and 16 px slide), exit 150 ms fade, on screen 6 s. Timers hold
   while the game is suspended.
 - Quick menu: `scrim` over the game, one modal-style panel, sidebar-item navigation.
+- Sync toasts: the same card, with a status glyph in the icon's place: the 48 px `bg-active`
+  placeholder (radius 6) with a centred 16 px disc in the status tone: synced `installed`
+  `#22C55E`, error `#EF4444`, offline and conflict `warn` `#F59E0B`. Title 14/600
+  `text-primary`, description 12 `text-muted`, no pill.
+- Quick menu `Saves` row: label 14 `text-primary`, value 14 `text-secondary` (the error state
+  in the error colour), ellipsized to fit beside the label.
 
 ## 7. Not covered in v1
 

@@ -6,8 +6,11 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use crate::linger::{linger_deadline, POST_EXIT_LINGER};
 use crate::session_log::SessionLog;
-use crate::{AchievementUnlock, ClientEvent, StopReason};
+use crate::sync::{toasts_saves, SavesSync, SyncDataset, SyncToast};
+use crate::toast::{Toast, ToastContent};
+use crate::{ClientEvent, StopReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Connection {
@@ -28,6 +31,9 @@ pub struct HudOptions {
     pub max_pending: usize,
     /// How long a toast stays on screen.
     pub toast_duration: Duration,
+    /// How long after the connection closed sync toasts may keep the HUD up once the client
+    /// has stopped (see [`HudState::linger_until`]).
+    pub post_exit_linger: Duration,
 }
 
 impl Default for HudOptions {
@@ -36,31 +42,8 @@ impl Default for HudOptions {
             max_visible: 3,
             max_pending: 32,
             toast_duration: Duration::from_secs(6),
+            post_exit_linger: POST_EXIT_LINGER,
         }
-    }
-}
-
-/// One unlock to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Toast {
-    id: u64,
-    achievement: AchievementUnlock,
-    remaining: Duration,
-}
-
-impl Toast {
-    /// Stays with the toast and is never used again, so a renderer can animate by it.
-    pub fn id(&self) -> u64 {
-        self.id
-    }
-
-    pub fn achievement(&self) -> &AchievementUnlock {
-        &self.achievement
-    }
-
-    /// Screen time left, as of the last time given.
-    pub fn remaining(&self) -> Duration {
-        self.remaining
     }
 }
 
@@ -72,6 +55,10 @@ pub struct HudState {
     suspended: bool,
     held: bool,
     session: SessionLog,
+    /// The latest saves state of the run, kept through reconnects: stale beats blank.
+    saves: Option<SavesSync>,
+    /// When the last connection was lost, while no other has been made since.
+    closed_at: Option<Duration>,
     visible: VecDeque<Toast>,
     pending: VecDeque<Toast>,
     dropped: u64,
@@ -96,6 +83,8 @@ impl HudState {
             suspended: false,
             held: false,
             session: SessionLog::default(),
+            saves: None,
+            closed_at: None,
             visible: VecDeque::new(),
             pending: VecDeque::new(),
             dropped: 0,
@@ -115,6 +104,22 @@ impl HudState {
     /// What the HUD saw of this run, for the quick menu.
     pub fn session(&self) -> &SessionLog {
         &self.session
+    }
+
+    /// How the sync of the game's saves stands, as last told this run.
+    pub fn saves_sync(&self) -> Option<&SavesSync> {
+        self.saves.as_ref()
+    }
+
+    /// When the HUD must be gone, if it may stay up at all after the client stopped: only
+    /// once it has, after a lost connection, and while a sync toast is on screen or waiting.
+    /// The deadline is [`HudOptions::post_exit_linger`] after the connection was lost.
+    pub fn linger_until(&self) -> Option<Duration> {
+        let stopped = matches!(self.connection, Connection::Stopped(_));
+        let closed_at = self.closed_at.filter(|_| stopped)?;
+        let syncing = |toast: &Toast| toast.is_sync();
+        let left = self.visible.iter().chain(&self.pending).any(syncing);
+        left.then(|| linger_deadline(closed_at, self.options.post_exit_linger))
     }
 
     /// While held (the quick menu is open) toasts keep their time, as when suspended.
@@ -153,8 +158,27 @@ impl HudState {
             ClientEvent::Connected { game_id, platform } => {
                 self.connection = Connection::Connected { game_id, platform };
                 self.suspended = false;
+                self.closed_at = None;
             }
-            ClientEvent::AchievementUnlocked(achievement) => self.enqueue(achievement),
+            ClientEvent::AchievementUnlocked(achievement) => {
+                self.enqueue(ToastContent::Achievement(achievement));
+            }
+            ClientEvent::SyncStateChanged(update) => {
+                if update.dataset == Some(SyncDataset::Saves) {
+                    let next = SavesSync {
+                        state: update.state,
+                        remote: update.remote,
+                        code: update.code,
+                    };
+                    if toasts_saves(self.saves.as_ref(), &next) {
+                        self.enqueue(ToastContent::Sync(SyncToast::Saves(next.clone())));
+                    }
+                    self.saves = Some(next);
+                }
+            }
+            ClientEvent::ConflictDetected { dataset } => {
+                self.enqueue(ToastContent::Sync(SyncToast::Conflict { dataset }));
+            }
             ClientEvent::Suspended => self.suspended = true,
             ClientEvent::Resumed => self.suspended = false,
             // The quick menu's business.
@@ -163,12 +187,21 @@ impl HudState {
                 self.connection = Connection::Disconnected;
                 // Whether the game still is can no longer be known.
                 self.suspended = false;
+                self.closed_at = Some(now);
             }
             ClientEvent::Stopped(reason) => {
                 self.connection = Connection::Stopped(reason);
                 self.suspended = false;
-                self.visible.clear();
-                self.pending.clear();
+                let run_ended = matches!(reason, StopReason::RunOver | StopReason::Unreachable);
+                if self.closed_at.is_some() && run_ended {
+                    // The sync after the game's exit may still be worth showing; nothing else.
+                    self.visible.retain(Toast::is_sync);
+                    self.pending.retain(Toast::is_sync);
+                    self.promote();
+                } else {
+                    self.visible.clear();
+                    self.pending.clear();
+                }
             }
         }
         expired || before != (self.connection.clone(), self.suspended, self.visible.len())
@@ -200,13 +233,10 @@ impl HudState {
         soonest.map(|remaining| self.clock.saturating_add(remaining))
     }
 
-    fn enqueue(&mut self, achievement: AchievementUnlock) {
+    fn enqueue(&mut self, content: ToastContent) {
         self.last_id += 1;
-        self.pending.push_back(Toast {
-            id: self.last_id,
-            achievement,
-            remaining: self.options.toast_duration,
-        });
+        let toast = Toast::new(self.last_id, content, self.options.toast_duration);
+        self.pending.push_back(toast);
         self.promote();
         if self.pending.len() > self.options.max_pending {
             self.pending.pop_front();
@@ -231,3 +261,7 @@ impl HudState {
 #[cfg(test)]
 #[path = "state_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "state_sync_tests.rs"]
+mod sync_tests;

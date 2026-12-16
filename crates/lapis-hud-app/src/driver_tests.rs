@@ -150,5 +150,42 @@ fn a_stopped_client_and_an_ending_session_end_the_loop() {
     assert_eq!(exit, Exit::SessionEnd);
 }
 
+#[test]
+fn a_lingering_hud_exits_by_itself() {
+    let (sender, inbox) = channel();
+    let synced = lapis_hud_ipc::SyncUpdate {
+        state: lapis_hud_ipc::SyncState::Synced,
+        dataset: Some(lapis_hud_ipc::SyncDataset::Saves),
+        remote: None,
+        code: None,
+    };
+    let connected = ClientEvent::Connected {
+        game_id: "game".into(),
+        platform: None,
+    };
+    for event in [
+        connected,
+        ClientEvent::SyncStateChanged(synced),
+        ClientEvent::Disconnected,
+        ClientEvent::Stopped(StopReason::RunOver),
+    ] {
+        sender.send(Msg::Client(event)).unwrap();
+    }
+    let mut app = App::new(HudOptions {
+        post_exit_linger: Duration::from_millis(200),
+        ..HudOptions::default()
+    });
+    let mut presenter = Recorder::default();
+    let started = Instant::now();
+
+    // `sender` stays: nothing more arrives, and the loop must end by itself.
+    let exit = run(&mut app, &mut presenter, &inbox);
+
+    assert_eq!(exit, Exit::Stopped(StopReason::RunOver));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(presenter.calls, [Call::Present(1), Call::Hide]);
+    drop(sender);
+}
+
 #[path = "driver_menu_tests.rs"]
 mod menu;

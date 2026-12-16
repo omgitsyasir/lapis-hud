@@ -156,7 +156,8 @@ impl Renderer {
     }
 
     fn layer(&mut self, toast: &ToastView, scale: f32) -> Option<Layer> {
-        let card = card::draw(&self.fonts, &toast.achievement, scale)?;
+        let content = card::CardContent::of(&toast.content);
+        let card = card::draw(&self.fonts, &content, scale)?;
         let (card_width, card_height) = (card.width(), card.height());
         let shadow = self.shadows.get(card_width, card_height, scale)?;
         let margin = (theme::SHADOW_BLUR * scale).round() as i32;

@@ -1,6 +1,8 @@
 //! The timeline of toasts, with a hand-driven clock.
 
-use lapis_hud_ipc::{AchievementUnlock, ClientEvent};
+use lapis_hud_ipc::{
+    AchievementUnlock, ClientEvent, SyncDataset, SyncState, SyncToast, SyncUpdate, ToastContent,
+};
 
 use super::*;
 use crate::app::{App, Msg};
@@ -20,7 +22,12 @@ fn unlock(app: &mut App, name: &str, now: Duration) {
 
 fn names(frame: &Frame) -> Vec<&str> {
     let toasts = frame.toasts.iter();
-    toasts.map(|t| t.achievement.api_name.as_str()).collect()
+    toasts
+        .map(|t| match &t.content {
+            ToastContent::Achievement(unlock) => unlock.api_name.as_str(),
+            ToastContent::Sync(_) => "sync",
+        })
+        .collect()
 }
 
 #[test]
@@ -83,6 +90,35 @@ fn reduced_motion_has_no_transitions() {
 
     assert_eq!((frame.toasts[0].opacity, frame.toasts[0].slide), (1.0, 0.0));
     assert!(app.frame(ms(6_000)).0.is_empty());
+}
+
+#[test]
+fn a_sync_toast_enters_and_leaves_like_any_other() {
+    let mut app = App::default();
+    let update = SyncUpdate {
+        state: SyncState::Error,
+        dataset: Some(SyncDataset::Saves),
+        remote: None,
+        code: Some("remote.auth-required".into()),
+    };
+    app.handle(Msg::Client(ClientEvent::SyncStateChanged(update)), ms(0));
+    unlock(&mut app, "a", ms(0));
+
+    let frame = app.frame(ms(0)).0;
+    assert_eq!(names(&frame), ["sync", "a"]);
+    let ToastContent::Sync(SyncToast::Saves(saves)) = &frame.toasts[0].content else {
+        panic!("not a saves toast: {:?}", frame.toasts[0]);
+    };
+    assert_eq!(saves.code.as_deref(), Some("remote.auth-required"));
+    assert_eq!(
+        (frame.toasts[0].opacity, frame.toasts[0].slide),
+        (0.0, SLIDE)
+    );
+    assert_eq!(app.frame(ms(300)).0.toasts[0].opacity, 1.0);
+    assert_eq!(app.frame(ms(6_000)).0.toasts[0].opacity, 1.0);
+    assert!(app.frame(ms(6_075)).0.toasts[0].opacity < 0.5);
+    assert!(app.frame(ms(6_150)).0.is_empty());
+    assert!(app.is_idle());
 }
 
 #[test]

@@ -1,19 +1,21 @@
 //! Pixels at known places.
 
-use lapis_hud_ipc::{AchievementUnlock, Rarity};
+use lapis_hud_ipc::{
+    AchievementUnlock, Rarity, SavesSync, SyncDataset, SyncState, SyncToast, ToastContent,
+};
 
 use super::*;
 
 fn view(id: u64, rarity: Option<Rarity>) -> ToastView {
     ToastView {
         id,
-        achievement: AchievementUnlock {
+        content: ToastContent::Achievement(AchievementUnlock {
             api_name: "ACH".into(),
             title: Some("First blood".into()),
             description: Some("Win a fight".into()),
             rarity,
             ..Default::default()
-        },
+        }),
         opacity: 1.0,
         slide: 0.0,
     }
@@ -104,10 +106,10 @@ fn each_rarity_has_its_pill_and_no_rarity_has_none() {
 #[test]
 fn an_api_name_alone_still_makes_a_card() {
     let mut toast = view(1, None);
-    toast.achievement = AchievementUnlock {
+    toast.content = ToastContent::Achievement(AchievementUnlock {
         api_name: "ACH_X".into(),
         ..Default::default()
-    };
+    });
 
     assert_eq!(render(vec![toast], 1.0).cards[0].height, 78);
 }
@@ -152,4 +154,64 @@ fn a_renderer_forgets_toasts_that_are_gone() {
 
     assert!(renderer.render(&Frame::default(), 1.0).is_none());
     assert!(renderer.layers.is_empty());
+}
+
+fn sync_view(id: u64, toast: SyncToast) -> ToastView {
+    ToastView {
+        id,
+        content: ToastContent::Sync(toast),
+        opacity: 1.0,
+        slide: 0.0,
+    }
+}
+
+fn saves(state: SyncState, remote: Option<String>, code: Option<&str>) -> SyncToast {
+    SyncToast::Saves(SavesSync {
+        state,
+        remote,
+        code: code.map(str::to_owned),
+    })
+}
+
+#[test]
+fn a_sync_toast_draws_a_card_of_the_same_width() {
+    for scale in [1.0, 1.5] {
+        let synced = saves(SyncState::Synced, Some("My bucket".into()), None);
+        let conflict = SyncToast::Conflict {
+            dataset: SyncDataset::Saves,
+        };
+        let rendered = render(vec![sync_view(1, synced), sync_view(2, conflict)], scale);
+        for card in &rendered.cards {
+            assert_eq!(card.width, (340.0 * scale).round() as u32);
+        }
+        // The status disc sits in the middle of the placeholder.
+        let card = rendered.cards[0];
+        let middle = ((15.0 + 24.0) * scale) as i32;
+        let at = |x: f32| colour(&rendered, card.x + (x * scale) as i32, card.y + middle);
+        assert_eq!(at(39.0), solid(theme::SUCCESS));
+        assert_eq!(at(20.0), solid(theme::BG_ACTIVE));
+        let conflict = rendered.cards[1];
+        let disc = colour(&rendered, conflict.x + middle, conflict.y + middle);
+        assert_eq!(disc, solid(theme::WARN));
+    }
+}
+
+#[test]
+fn an_error_toast_is_drawn_with_a_long_remote_and_code() {
+    let remote = "W".repeat(128);
+    let code = Some("remote.auth-required");
+    let failed = saves(SyncState::Error, Some(remote), code);
+    let rendered = render(vec![sync_view(1, failed)], 1.0);
+    let card = rendered.cards[0];
+    assert_eq!(card.width, 340);
+    // At most two lines of description, and no pill: no taller than such an unlock.
+    let mut tallest = view(2, None);
+    if let ToastContent::Achievement(unlock) = &mut tallest.content {
+        unlock.description = Some("word ".repeat(100));
+    }
+    let tallest = render(vec![tallest], 1.0).cards[0].height;
+    assert!(card.height <= tallest, "{} > {tallest}", card.height);
+    let middle = 15 + 24;
+    let disc = colour(&rendered, card.x + middle, card.y + middle);
+    assert_eq!(disc, solid(theme::ERROR));
 }

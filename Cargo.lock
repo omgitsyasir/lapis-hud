@@ -196,7 +196,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "lapis-hud-app"
-version = "0.3.0-beta.1"
+version = "0.4.0-beta.1"
 dependencies = [
  "ab_glyph",
  "image",
@@ -222,8 +222,8 @@ dependencies = [
 
 [[package]]
 name = "lapis-ipc-types"
-version = "0.1.0-beta.7"
-source = "git+https://github.com/omgitsyasir/lapis-core?tag=v0.1.0-beta.7#1ed3f799096bac68c020309e125d3d2a3b2a57a5"
+version = "0.1.0-beta.9"
+source = "git+https://github.com/omgitsyasir/lapis-core?tag=v0.1.0-beta.9#9e2bece1f988aa8109da29ecbc021506a91f43ef"
 dependencies = [
  "serde",
  "serde_json",

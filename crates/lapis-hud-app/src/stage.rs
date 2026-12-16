@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use lapis_hud_ipc::{AchievementUnlock, Toast};
+use lapis_hud_ipc::{Toast, ToastContent};
 
 /// How long a toast takes to come in.
 pub const ENTER: Duration = Duration::from_millis(300);
@@ -16,7 +16,8 @@ pub const SLIDE: f32 = 16.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToastView {
     pub id: u64,
-    pub achievement: AchievementUnlock,
+    /// An unlock, or news of the saves' sync.
+    pub content: ToastContent,
     /// From 0 to 1.
     pub opacity: f32,
     /// How far right of its place it is, in logical pixels.
@@ -44,7 +45,7 @@ impl Frame {
 #[derive(Debug)]
 struct Card {
     id: u64,
-    achievement: AchievementUnlock,
+    content: ToastContent,
     entered: Duration,
     left: Option<Leaving>,
 }
@@ -82,7 +83,7 @@ impl Stage {
             if !self.cards.iter().any(|card| card.id == toast.id()) {
                 self.cards.push(Card {
                     id: toast.id(),
-                    achievement: toast.achievement().clone(),
+                    content: toast.content().clone(),
                     entered: now,
                     left: None,
                 });
@@ -119,7 +120,7 @@ impl Stage {
                 };
                 ToastView {
                     id: card.id,
-                    achievement: card.achievement.clone(),
+                    content: card.content.clone(),
                     opacity,
                     slide,
                 }

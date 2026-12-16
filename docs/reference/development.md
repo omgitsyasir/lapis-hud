@@ -16,14 +16,14 @@ Rust 1.90 is the minimum (`rust-version` in `Cargo.toml`).
 
 ## The lapis-core pin
 
-Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.7`**. In this
+Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.9`**. In this
 repo it appears in:
 
-- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.7`
-  and `core-ref: 'v0.1.0-beta.7'` (the `lapis-extpack` that packs and verifies releases).
+- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.9`
+  and `core-ref: 'v0.1.0-beta.9'` (the `lapis-extpack` that packs and verifies releases).
 - `.github/workflows/package-check.yml`: the default of `LAPIS_CORE_REF`. The repo variable
   `LAPIS_CORE_REF` overrides it, for package-check only.
-- The spec links in `docs/reference/` (`blob/v0.1.0-beta.7/...`).
+- The spec links in `docs/reference/` (`blob/v0.1.0-beta.9/...`).
 - `crates/lapis-hud-ipc/Cargo.toml`: the `lapis-ipc-types` git dependency, and its entry in
   `Cargo.lock` (pinned by tag).
 
@@ -58,7 +58,7 @@ Then, in `.cargo/config.toml`, list each `lapis-core` crate the build uses:
 ```toml
 [patch."https://github.com/omgitsyasir/lapis-core"]
 lapis-ipc-types = { path = "../lapis-core/crates/lapis-ipc-types" }
-# or absolute: { path = "F:/Projects/lapis-core/crates/lapis-ipc-types" }
+# or absolute: { path = "C:/src/lapis-core/crates/lapis-ipc-types" }
 ```
 
 - `.cargo/config.toml` is gitignored; only the `.example` is committed. CI always builds the

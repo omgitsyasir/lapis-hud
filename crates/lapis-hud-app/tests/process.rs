@@ -4,6 +4,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use tokio::io::AsyncWriteExt;
+
 #[path = "../../lapis-hud-ipc/tests/support/engine.rs"]
 mod engine;
 
@@ -14,6 +16,13 @@ use engine::{hang_up, welcome, Engine, TOKEN};
 /// hangs up, keeps the assertion the spec makes without failing on a busy machine.
 const COMPANION_LIMIT: Duration = Duration::from_secs(5);
 const PATIENCE: Duration = Duration::from_secs(10);
+/// The HUD stays up for a sync toast for 3 s after it sees the connection close
+/// (`lapis_hud_ipc::POST_EXIT_LINGER`); it can't see it close before the hang-up, so it can't
+/// be gone much sooner. Half a second less, as process start-up and polling blur the edges.
+const LINGER_AT_LEAST: Duration = Duration::from_millis(2_500);
+/// What the engine lets queued lines take to be read before it closes (lapis-rpc's write
+/// linger); a named pipe drops what is unread when it is disconnected.
+const FLUSH: Duration = Duration::from_secs(1);
 
 /// Killed if a test fails with it still running.
 struct Hud(Child);
@@ -83,6 +92,39 @@ async fn it_exits_once_the_run_is_over() {
 
     assert!(status.success(), "{status}");
     assert!(log(data.path()).contains("RunOver"));
+}
+
+#[tokio::test]
+async fn a_final_sync_toast_keeps_it_up_but_not_past_the_companion_limit() {
+    let data = tempfile::tempdir().unwrap();
+    let mut engine = Engine::bind();
+    let mut hud = start(&engine, data.path());
+    let server = tokio::time::timeout(PATIENCE, engine.accept()).await;
+    let mut server = welcome(server.unwrap()).await;
+    let synced = r#"{"jsonrpc":"2.0","method":"syncStateChanged","params":{"state":"synced","dataset":"saves","remote":"My bucket"}}"#;
+    server
+        .write_all(format!("{synced}\n").as_bytes())
+        .await
+        .unwrap();
+    server.flush().await.unwrap();
+    tokio::time::sleep(FLUSH).await;
+
+    let hung_up = Instant::now();
+    hang_up(server.into_inner());
+    let refusing = tokio::spawn(async move {
+        loop {
+            hang_up(engine.accept().await);
+        }
+    });
+    let status = exit_within(&mut hud, COMPANION_LIMIT).await;
+    let lasted = hung_up.elapsed();
+    refusing.abort();
+
+    assert!(status.success(), "{status}");
+    assert!(lasted >= LINGER_AT_LEAST, "gone after {lasted:?}");
+    let log = log(data.path());
+    assert!(log.contains("RunOver"));
+    assert!(!log.contains("My bucket"), "a sync notice was logged");
 }
 
 #[tokio::test]

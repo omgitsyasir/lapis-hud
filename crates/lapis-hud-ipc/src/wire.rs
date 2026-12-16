@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::config::Token;
 use crate::query::MenuRequest;
+use crate::sync::{self, SyncDataset, SyncUpdate};
 use crate::unlock::AchievementUnlock;
 
 /// The `id` of `hello`. Queries on the same connection count up from 1.
@@ -19,6 +20,8 @@ pub(crate) enum ServerNotification {
     AchievementUnlocked(AchievementUnlock),
     Suspended,
     Resumed,
+    SyncStateChanged(SyncUpdate),
+    ConflictDetected(SyncDataset),
 }
 
 /// One line from the engine.
@@ -162,10 +165,10 @@ fn notification(message: &Map<String, Value>) -> Incoming {
     let Some(method) = method.and_then(NotificationMethod::from_name) else {
         return Incoming::Ignored;
     };
+    let params = || message.get("params").cloned().unwrap_or(Value::Null);
     let told = match method {
         NotificationMethod::AchievementUnlocked => {
-            let params = message.get("params").cloned().unwrap_or(Value::Null);
-            let notice = serde_json::from_value::<AchievementUnlockedNotice>(params).ok();
+            let notice = serde_json::from_value::<AchievementUnlockedNotice>(params()).ok();
             match notice.and_then(AchievementUnlock::from_notice) {
                 Some(unlock) => ServerNotification::AchievementUnlocked(unlock),
                 None => return Incoming::Ignored,
@@ -173,6 +176,14 @@ fn notification(message: &Map<String, Value>) -> Incoming {
         }
         NotificationMethod::Suspended => ServerNotification::Suspended,
         NotificationMethod::Resumed => ServerNotification::Resumed,
+        NotificationMethod::SyncStateChanged => match sync::update_from_notice(params()) {
+            Some(update) => ServerNotification::SyncStateChanged(update),
+            None => return Incoming::Ignored,
+        },
+        NotificationMethod::ConflictDetected => match sync::conflict_from_notice(params()) {
+            Some(dataset) => ServerNotification::ConflictDetected(dataset),
+            None => return Incoming::Ignored,
+        },
     };
     Incoming::Notification(told)
 }
@@ -183,6 +194,8 @@ impl From<ServerNotification> for crate::ClientEvent {
             ServerNotification::AchievementUnlocked(unlock) => Self::AchievementUnlocked(unlock),
             ServerNotification::Suspended => Self::Suspended,
             ServerNotification::Resumed => Self::Resumed,
+            ServerNotification::SyncStateChanged(update) => Self::SyncStateChanged(update),
+            ServerNotification::ConflictDetected(dataset) => Self::ConflictDetected { dataset },
         }
     }
 }

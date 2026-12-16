@@ -136,7 +136,9 @@ fn answers_to_queries_keep_their_id_and_body() {
 
 #[test]
 fn every_consumed_notification_is_decoded() {
-    let params = json!({"apiName": "A", "unlockedAt": "2026-01-02T03:04:05Z"});
+    // Params good for every one of them: unknown members are ignored.
+    let params = json!({"apiName": "A", "unlockedAt": "2026-01-02T03:04:05Z",
+        "state": "synced", "dataset": "saves", "conflictId": "c"});
     for name in crate::surface::NOTIFICATIONS_CONSUMED {
         let line = json!({"jsonrpc": "2.0", "method": name, "params": params});
         assert!(matches!(session(line), Incoming::Notification(_)), "{name}");
@@ -229,4 +231,49 @@ fn a_crlf_line_reads_as_its_lf_twin() {
     let line = b"{\"jsonrpc\":\"2.0\",\"method\":\"suspended\",\"params\":{}}\r";
     let told = Incoming::Notification(ServerNotification::Suspended);
     assert_eq!(decode(line, false), told);
+}
+
+#[test]
+fn sync_notifications_decode_to_events() {
+    let told = |method: &str, params: Value| {
+        let line = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        match session(line) {
+            Incoming::Notification(told) => Some(crate::ClientEvent::from(told)),
+            _ => None,
+        }
+    };
+    let synced = told(
+        "syncStateChanged",
+        json!({"state": "synced", "dataset": "saves", "remote": "My bucket"}),
+    );
+    let update = |state, remote: Option<&str>, code: Option<&str>| SyncUpdate {
+        state,
+        dataset: Some(SyncDataset::Saves),
+        remote: remote.map(str::to_owned),
+        code: code.map(str::to_owned),
+    };
+    let wanted = update(crate::SyncState::Synced, Some("My bucket"), None);
+    assert_eq!(synced, Some(crate::ClientEvent::SyncStateChanged(wanted)));
+
+    let failed = told(
+        "syncStateChanged",
+        json!({"state": "error", "dataset": "saves", "code": "remote.auth-required"}),
+    );
+    let wanted = update(crate::SyncState::Error, None, Some("remote.auth-required"));
+    assert_eq!(failed, Some(crate::ClientEvent::SyncStateChanged(wanted)));
+
+    let conflict = told(
+        "conflictDetected",
+        json!({"dataset": "saves", "conflictId": "sc_0f3a9c1d"}),
+    );
+    let dataset = SyncDataset::Saves;
+    assert_eq!(
+        conflict,
+        Some(crate::ClientEvent::ConflictDetected { dataset })
+    );
+
+    assert_eq!(told("syncStateChanged", json!({"state": "lost"})), None);
+    assert_eq!(told("conflictDetected", json!({"dataset": "saves"})), None);
+    let bare = json!({"jsonrpc": "2.0", "method": "conflictDetected"});
+    assert_eq!(session(bare), Incoming::Ignored);
 }

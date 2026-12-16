@@ -4,7 +4,7 @@ The HUD sends [`hello`](ipc.md#hello) and, for the quick menu, three queries
 ([`sessionInfo`](ipc.md#sessioninfo), [`achievementSummary`](ipc.md#achievementsummary),
 [`takeSnapshot`](ipc.md#takesnapshot)), so the error codes it acts on come from the answers to
 `hello` and to queries. It reads `error.data.code`, and of the JSON-RPC codes only `-32601`
-([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#errors)). For `hello`, any other code, an answer without one (such as
+([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#errors)). For `hello`, any other code, an answer without one (such as
 `-326xx`), and a connection that closes without an answer all count as a refusal. The names
 are `ERROR_CODES_HANDLED` in `crates/lapis-hud-ipc/src/surface.rs`.
 
@@ -21,6 +21,12 @@ exit in `crates/lapis-hud-app/src/main.rs` (`finish`). Every stop is logged as
 | `ipc.runOver`, `engine.shuttingDown` | `Over` | No retry | `RunOver` | 0 |
 | Any other code, none, or closed without an answer | `Rejected` | Retried; 3 refusals before any accepted connection, 2 after one was lost | `Rejected` / `RunOver` | 0 |
 | `protocolVersion` is not 1 | `Unsupported` | No retry | `UnsupportedProtocol` | 1, log `the engine speaks another protocol version` |
+
+The HUD exits as soon as the client stops, with one exception (since 0.4.0): a `RunOver` or
+`Unreachable` after a lost connection, with sync toasts still on screen or waiting, keeps the
+window up until they are gone, at most 3 s after the connection closed
+([ipc.md](ipc.md#connection-lifecycle), [platform.md](platform.md#exiting-in-time)). The log
+and the exit code are the same, only later.
 
 ## How a query failure ends
 
@@ -73,7 +79,8 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
   reconnect are refused, and the run ends as below.
 - **Errors:** None.
 - **Events:** `ClientEvent::Stopped(StopReason::RunOver)`; the HUD exits 0 at once without
-  waiting for toasts on screen. For a query, first
+  waiting for toasts on screen, unless sync toasts are left after a lost connection (see
+  [How a failure ends](#how-a-failure-ends)). For a query, first
   `ClientEvent::MenuAnswer(MenuAnswer::Failed { .., failure: Refused { .. } })` and
   `Disconnected`.
 - **Example:**
@@ -102,7 +109,7 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
   ```
 
 - **Notes:** An engine code, not one of `ipc.*`
-  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#errors)).
+  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#errors)).
   `crates/lapis-hud-ipc/src/session.rs` (`handshake`).
 
 ### `ipc.rateLimited`

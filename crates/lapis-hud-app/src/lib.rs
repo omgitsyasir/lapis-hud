@@ -1,4 +1,4 @@
-//! The Lapis HUD: achievement toasts in a window that takes focus and input only while the
+//! The Lapis HUD: achievement and save-sync toasts in a window that takes focus and input only while the
 //! user has the quick menu open.
 //!
 //! [`app`], [`stage`] and [`menu`] work out what is on screen and know nothing of windows;
@@ -18,3 +18,4 @@ pub mod render;
 pub mod signals;
 pub mod stage;
 pub mod surface;
+pub mod sync_text;

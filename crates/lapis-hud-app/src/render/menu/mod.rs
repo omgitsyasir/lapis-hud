@@ -3,6 +3,7 @@
 
 mod fit;
 mod sections;
+mod status;
 
 use tiny_skia::{FillRule, Pixmap, PixmapPaint, Rect, Transform};
 
@@ -11,6 +12,7 @@ use lapis_hud_ipc::Fetched;
 use super::text::{clean, Fonts, Weight};
 use super::{paint, rounded_rect, theme, Area};
 use crate::menu::MenuView;
+use crate::sync_text::{status_value, Tone};
 use sections::Pen;
 
 /// The picture and where things are in it, in physical pixels.
@@ -115,6 +117,14 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
     let total = menu.total_playtime.clone().map(sections::playtime);
     let total = total.as_ref().map(String::as_str);
     sections::label_value_row(pen, "Total playtime", total);
+    if let Some(saves) = &menu.saves_sync {
+        let (value, tone) = status_value(saves);
+        let colour = match tone {
+            Tone::Error => theme::ERROR,
+            Tone::Success | Tone::Warn | Tone::Neutral => theme::TEXT_SECONDARY,
+        };
+        status::status_row(pen, "Saves", &clean(&value), colour);
+    }
 
     pen.advance(theme::MENU_SECTION_GAP);
     section(pen, "Achievements");
@@ -210,3 +220,7 @@ fn subsection(pen: &mut Pen, name: &str) {
 #[cfg(test)]
 #[path = "menu_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod status_tests;

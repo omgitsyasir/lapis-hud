@@ -59,17 +59,17 @@ impl Pen<'_> {
     }
 
     /// Draws `text` at physical `x` in the line of logical height `line` at the pen.
-    fn text(&mut self, text: &str, (weight, size): (Weight, f32), colour: Rgb, x: f32, line: f32) {
-        let (size, top, line) = (self.s(size), self.s(self.top), self.s(line));
+    pub(super) fn text(&mut self, text: &str, font: (Weight, f32), colour: Rgb, x: f32, line: f32) {
+        let (size, top, line) = (self.s(font.1), self.s(self.top), self.s(line));
         self.fonts
-            .draw(self.pixmap, text, weight, size, colour, (x, top), line);
+            .draw(self.pixmap, text, font.0, size, colour, (x, top), line);
     }
 
-    fn width_of(&self, text: &str, (weight, size): (Weight, f32)) -> f32 {
+    pub(super) fn width_of(&self, text: &str, (weight, size): (Weight, f32)) -> f32 {
         self.fonts.width(text, weight, self.s(size))
     }
 
-    fn fit(&self, text: &str, (weight, size): (Weight, f32), room: f32) -> String {
+    pub(super) fn fit(&self, text: &str, (weight, size): (Weight, f32), room: f32) -> String {
         self.fonts
             .ellipsize(&clean(text), weight, self.s(size), room)
     }

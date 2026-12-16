@@ -2,14 +2,15 @@
 
 The HUD is a client of the Lapis local IPC, version 1, and runs as the engine's companion. The
 wire format lives once in `lapis-core` and is linked, not copied:
-[lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md)
-([finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#finding-the-engine),
-[framing](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#framing),
-[handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#handshake),
-[notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
-[methods added in IPC 1.1](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#methods-added-in-ipc-11),
-[limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#limits),
-[reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#reconnecting)).
+[lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md)
+([finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#finding-the-engine),
+[framing](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#framing),
+[handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake),
+[notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
+[methods added in IPC 1.1](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#methods-added-in-ipc-11),
+[notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
+[limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#limits),
+[reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)).
 This page says what the HUD itself sends, reads and does. The names are the tables in
 `crates/lapis-hud-ipc/src/surface.rs`; every message is read and written through the serde
 types of `lapis-ipc-types` (`crates/lapis-hud-ipc/src/wire.rs`), and the conformance tests
@@ -57,8 +58,15 @@ retry rules are in `reconnect.rs`.
   most 8 queries (`QUERY_CAPACITY` in `queries.rs`) wait for the client; past that, and once
   the client has stopped, `IpcQueries::request` returns false.
 - A write that fails or takes over `hello_timeout` ends the connection like a read error.
-- Any `Stopped(_)` makes the HUD exit at once, without waiting for toasts on screen
-  (`crates/lapis-hud-app/src/app.rs`). Exit codes are in [errors.md](errors.md#exit-codes).
+- A `Stopped(_)` makes the HUD exit at once, without waiting for toasts on screen, with one
+  exception (since 0.4.0): when the connection was lost first and the reason is `RunOver` or
+  `Unreachable`, the sync toasts ([`syncStateChanged`](#syncstatechanged),
+  [`conflictDetected`](#conflictdetected)) on screen or waiting keep the window up, with the
+  quick menu closed, until they are gone, and never longer than 3 s after the HUD saw the
+  connection close (`POST_EXIT_LINGER` in `crates/lapis-hud-ipc/src/linger.rs`; why 3 s: see
+  [platform.md](platform.md#exiting-in-time)). Achievement toasts are dropped at once. A signal
+  or the end of the desktop session still ends it at once (`crates/lapis-hud-app/src/app.rs`).
+  Exit codes are in [errors.md](errors.md#exit-codes).
 - The HUD sends `hello` and, for the quick menu, `sessionInfo`, `achievementSummary` and
   `takeSnapshot`. `userIdentity`, `achievementUnlocked` (the request), `richPresence`,
   `saveFlush`, `suspendRequest` and `statsUpdated` are never used.
@@ -100,7 +108,7 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** `encode_hello` in `crates/lapis-hud-ipc/src/wire.rs`; the handshake is
   `session.rs`. The token is never logged, and `IpcConfig`'s `Debug` hides it. Spec:
-  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#handshake).
+  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake).
 
 ### `sessionInfo`
 
@@ -129,7 +137,7 @@ retry rules are in `reconnect.rs`.
 - **Notes:** Asked when the quick menu opens and every 10 s while it stays open, never while
   it is closed ([quick-menu.md](quick-menu.md#when-it-asks)). `encode_query` in
   `crates/lapis-hud-ipc/src/wire.rs`; answers are matched in `rpc.rs`. Spec:
-  [sessionInfo](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#sessioninfo).
+  [sessionInfo](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#sessioninfo).
 
 ### `achievementSummary`
 
@@ -151,7 +159,7 @@ retry rules are in `reconnect.rs`.
   ```
 
 - **Notes:** `iconPath` is untrusted, as in `achievementUnlocked`. Asked with `sessionInfo`.
-  Spec: [achievementSummary](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#achievementsummary).
+  Spec: [achievementSummary](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#achievementsummary).
 
 ### `takeSnapshot`
 
@@ -175,7 +183,7 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** Only on Enter in the open quick menu, and never while one is waiting for its
   answer. Never sent to find out whether the engine supports it: a `-32601` to either data
-  query marks it unavailable too. Spec: [takeSnapshot](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#takesnapshot).
+  query marks it unavailable too. Spec: [takeSnapshot](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#takesnapshot).
 
 ## Consumed
 
@@ -205,7 +213,7 @@ retry rules are in `reconnect.rs`.
   local file of at most 4 MiB whose image is at most 2048 px a side; a decoder panic is caught;
   anything wrong means a toast without an icon. Decoding is `notification()` in
   `crates/lapis-hud-ipc/src/wire.rs` and `AchievementUnlock::from_notice` in `unlock.rs`. Spec:
-  [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md#notifications-from-the-engine).
+  [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-from-the-engine).
 
 ### `suspended`
 
@@ -242,3 +250,62 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** A `resumed` without a `suspended` before it changes nothing. Lines that are not
   JSON-RPC 2.0 are ignored. `crates/lapis-hud-ipc/src/state.rs`.
+
+### `syncStateChanged`
+
+- **Since:** 0.4.0
+- **Params:** Read as `SyncStateChangedNotice` of `lapis-ipc-types` (IPC 1.2): `state`
+  (`syncing`, `synced`, `error` or `offline`) is required; `dataset` (`library`, `playtime`,
+  `achievements`, `history`, `configProfiles` or `saves`), `remote` (the instance's display
+  name) and `code` (a stable code, with `error` only) are optional. The HUD is lenient with
+  what it only shows: a `remote` that is empty or over 128 bytes (`MAX_SYNC_NAME`) is left out,
+  as is a `code` that is not a stable one (`is_stable_code`) or comes with another state than
+  `error`; the notice is kept. Then `Validate::validate` runs: an unknown `state` or `dataset`
+  drops the notice, as does a member missing or of the wrong type.
+- **Result:** None: a notification has no answer.
+- **Errors:** None: a malformed one is ignored (see Params).
+- **Events:** `ClientEvent::SyncStateChanged(SyncUpdate)`. Only the `saves` dataset counts: a
+  notice for another dataset, or without one, changes nothing. For `saves`, `HudState` keeps
+  the latest state (`HudState::saves_sync()`, the quick menu's
+  [`Saves` row](quick-menu.md#what-it-shows), kept through reconnects) and queues a toast,
+  like an unlock's, when the state is `synced`, `error` or `offline` and differs from the last
+  one seen this run (state, remote or code). `syncing` never makes a toast: every sync starts
+  with it. The toast says `Saves synced` (`to <remote>`), `Save sync failed` (`<remote>:
+  <code>`) or `Saves not synced` (`<remote> is offline`), with a status disc for an icon.
+- **Example:**
+
+  ```jsonl
+  < {"jsonrpc":"2.0","method":"syncStateChanged","params":{"state":"synced","dataset":"saves","remote":"My bucket"}}
+  < {"jsonrpc":"2.0","method":"syncStateChanged","params":{"state":"error","dataset":"saves","code":"remote.auth-required"}}
+  ```
+
+- **Notes:** Nothing of a sync notice is logged: the remote is a name the user chose. The sync
+  after the game's exit is reported until the connection closes, so these may come after the
+  game is gone; their toasts may then keep the HUD up for at most 3 s after the close (see
+  [Connection lifecycle](#connection-lifecycle)). Decoding is `update_from_notice` in
+  `crates/lapis-hud-ipc/src/sync.rs`; the toast policy is `toasts_saves`; the words are
+  `crates/lapis-hud-app/src/sync_text.rs`. Spec:
+  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12).
+
+### `conflictDetected`
+
+- **Since:** 0.4.0
+- **Params:** Read as `ConflictDetectedNotice` of `lapis-ipc-types` (IPC 1.2): `dataset` (one of
+  the six above; always `saves` today) and `conflictId` (1 to 128 bytes), both required. A
+  member missing, of the wrong type or out of bounds drops the notice.
+- **Result:** None: a notification has no answer.
+- **Errors:** None: a malformed one is ignored (see Params).
+- **Events:** `ClientEvent::ConflictDetected { dataset }`. Every one queues a toast, `Save
+  conflict` / `Your saves differ between devices. Resolve it in Lapis.` (`Sync conflict` for
+  another dataset), with a warning-coloured status disc. They are not deduplicated: the engine
+  sends one per conflict and never replays them.
+- **Example:**
+
+  ```jsonl
+  < {"jsonrpc":"2.0","method":"conflictDetected","params":{"dataset":"saves","conflictId":"sc_0f3a9c1d"}}
+  ```
+
+- **Notes:** The `conflictId` is never kept, shown or logged; the player resolves the conflict
+  in the host, not through the HUD. Like `syncStateChanged` it may arrive after the game exits.
+  `conflict_from_notice` in `crates/lapis-hud-ipc/src/sync.rs`. Spec:
+  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12).

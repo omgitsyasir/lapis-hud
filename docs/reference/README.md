@@ -24,12 +24,13 @@ Every entry is a heading `` ### `name` `` followed by these fields, as list item
 
 - A field that does not apply says `None.` (or `None:` and why).
 - **Since** is the `lapis-hud` version that introduced the entry; today's surface is `0.1.0`
-  except the `0.3.0` entries (the quick menu's queries and the errors they bring).
+  except the `0.3.0` entries (the quick menu's queries and the errors they bring) and the
+  `0.4.0` ones (the sync notices of IPC 1.2).
 - Other `###` headings are not allowed on a checked page; use `##` for sections.
 - Cross-repo protocols live once in `lapis-core` and are linked, not copied:
-  [lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-ipc.md)
+  [lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md)
   and
-  [lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.7/protocol/v1/lapis-companion.md),
+  [lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md),
   at the pinned tag.
 - The docs change in the same change as the code (lapis-program roadmap §0, rule 5).
 
@@ -65,6 +66,8 @@ and this page are not entry-checked. The check is a required CI job (`docs-check
 | [`achievementUnlocked`](ipc.md#achievementunlocked) | Notification: queue a toast |
 | [`suspended`](ipc.md#suspended) | Notification: the game is suspended; toasts keep their time |
 | [`resumed`](ipc.md#resumed) | Notification: the game runs again |
+| [`syncStateChanged`](ipc.md#syncstatechanged) | Notification (IPC 1.2): how the saves' sync stands; a toast when it finishes, fails or goes offline |
+| [`conflictDetected`](ipc.md#conflictdetected) | Notification (IPC 1.2): the saves diverged between devices; always a toast |
 
 ### Errors: [errors.md](errors.md)
 
@@ -113,6 +116,7 @@ Also there: how every failure ends, how a query failure ends, and the
 | Progress | `achievementSummary` |
 | In progress | `achievementSummary` |
 | Take snapshot | `takeSnapshot` |
+| Saves | `syncStateChanged` (dataset `saves`) |
 
 ### Other pages
 
@@ -127,6 +131,5 @@ Also there: how every failure ends, how a query failure ends, and the
 ## Gaps (TODO)
 
 - TODO: mouse input in the quick menu; quick-menu hotkey via extension config (P2-core-03).
-- TODO: sync toasts (P7-hud-02).
 - TODO: a macOS presenter (none; the manifests ship `windows` and `linux` only).
 - TODO: a native Wayland presenter (XWayland only today).

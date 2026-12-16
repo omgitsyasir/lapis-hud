@@ -21,6 +21,10 @@ pub const NOTIFICATION_ACHIEVEMENT_UNLOCKED: &str =
 pub const NOTIFICATION_SUSPENDED: &str = NotificationMethod::Suspended.as_str();
 /// The engine says the game runs again.
 pub const NOTIFICATION_RESUMED: &str = NotificationMethod::Resumed.as_str();
+/// The engine says how the sync of one of the game's datasets stands (IPC 1.2).
+pub const NOTIFICATION_SYNC_STATE_CHANGED: &str = NotificationMethod::SyncStateChanged.as_str();
+/// The engine says the game's saves have diverged between devices (IPC 1.2).
+pub const NOTIFICATION_CONFLICT_DETECTED: &str = NotificationMethod::ConflictDetected.as_str();
 /// `hello` refused because the run has too many connections: worth another try.
 pub const ERROR_TOO_MANY_CONNECTIONS: &str = lapis_ipc_types::TOO_MANY_CONNECTIONS;
 /// `hello` or a query refused because the run is over.
@@ -45,6 +49,8 @@ pub const NOTIFICATIONS_CONSUMED: &[&str] = &[
     NOTIFICATION_ACHIEVEMENT_UNLOCKED,
     NOTIFICATION_SUSPENDED,
     NOTIFICATION_RESUMED,
+    NOTIFICATION_SYNC_STATE_CHANGED,
+    NOTIFICATION_CONFLICT_DETECTED,
 ];
 /// The error codes of `hello` and query answers the HUD tells apart: `error.data.code`s,
 /// and the one JSON-RPC code it acts on.

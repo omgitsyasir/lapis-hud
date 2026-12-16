@@ -11,6 +11,7 @@ use crate::queries::{drain_lost, IpcQueries, Query, QUERY_CAPACITY};
 use crate::query::MenuAnswer;
 use crate::reconnect::Retry;
 use crate::session::{greet, Failure};
+use crate::sync::{SyncDataset, SyncUpdate};
 use crate::transport::{Connect, PlatformConnector};
 use crate::unlock::AchievementUnlock;
 
@@ -25,6 +26,14 @@ pub enum ClientEvent {
     AchievementUnlocked(AchievementUnlock),
     Suspended,
     Resumed,
+    /// How the sync of one of the game's datasets stands (IPC 1.2). May still arrive after
+    /// the game exits, during the clean-up after it, until the connection closes.
+    SyncStateChanged(SyncUpdate),
+    /// The game's saves have diverged between devices (IPC 1.2); the player resolves it in
+    /// the host. May arrive after the game exits, as [`ClientEvent::SyncStateChanged`].
+    ConflictDetected {
+        dataset: SyncDataset,
+    },
     /// What came of a query asked through [`ClientHandle::queries`]. Every query gets one,
     /// and those of a connection come before its [`ClientEvent::Disconnected`].
     MenuAnswer(MenuAnswer),

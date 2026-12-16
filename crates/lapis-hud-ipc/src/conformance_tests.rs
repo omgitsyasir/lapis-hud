@@ -15,7 +15,7 @@ use crate::surface::{
     METHOD_TAKE_SNAPSHOT, NOTIFICATIONS_CONSUMED,
 };
 use crate::wire::{decode, encode_hello, encode_query, Incoming, ServerNotification};
-use crate::{AchievementUnlock, Rarity};
+use crate::{AchievementUnlock, Rarity, SyncDataset, SyncState, SyncUpdate};
 
 const TOKEN: &str = "fixture-token";
 
@@ -112,6 +112,52 @@ fn the_unlock_notice_is_read_member_by_member() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn the_sync_notices_are_read_member_by_member() {
+    let last = |name: &str| {
+        let steps = fixtures::steps(&fixtures::named(name));
+        let (_, notice) = steps.last().unwrap().clone();
+        let told = decode(&line(&notice), false);
+        (notice["params"].clone(), told)
+    };
+    let text = |params: &Value, member: &str| params[member].as_str().map(str::to_owned);
+    let state = |params: &Value| match params["state"].as_str() {
+        Some("synced") => SyncState::Synced,
+        Some("error") => SyncState::Error,
+        other => panic!("a state the fixtures don't have: {other:?}"),
+    };
+    for name in ["notify-sync-state-changed", "notify-sync-state-error"] {
+        let (params, told) = last(name);
+        assert_eq!(params["dataset"], "saves", "{name}");
+        let wanted = SyncUpdate {
+            state: state(&params),
+            dataset: Some(SyncDataset::Saves),
+            remote: text(&params, "remote"),
+            code: text(&params, "code"),
+        };
+        let wanted = Incoming::Notification(ServerNotification::SyncStateChanged(wanted));
+        assert_eq!(told, wanted, "{name}");
+    }
+    let (_, synced) = last("notify-sync-state-changed");
+    let Incoming::Notification(ServerNotification::SyncStateChanged(synced)) = synced else {
+        panic!("no sync state");
+    };
+    assert_eq!(synced.state, SyncState::Synced);
+    assert_eq!(synced.remote.as_deref(), Some("My bucket"));
+    assert_eq!(synced.code, None);
+    let (_, failed) = last("notify-sync-state-error");
+    let Incoming::Notification(ServerNotification::SyncStateChanged(failed)) = failed else {
+        panic!("no sync state");
+    };
+    assert_eq!(failed.state, SyncState::Error);
+    assert_eq!(failed.code.as_deref(), Some("remote.auth-required"));
+
+    let (params, told) = last("notify-conflict-detected");
+    assert_eq!(params["dataset"], "saves");
+    let wanted = ServerNotification::ConflictDetected(SyncDataset::Saves);
+    assert_eq!(told, Incoming::Notification(wanted));
 }
 
 /// The send as the HUD would write it: empty params are always there.

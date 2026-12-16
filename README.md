@@ -1,6 +1,7 @@
 # lapis-hud
 
-In-game HUD, achievement toasts, and quick-menu overlay for Lapis. It is a borderless,
+In-game HUD, achievement and save-sync toasts, save-sync status, and quick-menu overlay for
+Lapis. It is a borderless,
 transparent, always-on-top window (no injection or graphics hooks) that talks to the engine
 over the `lapis-rpc` IPC.
 
@@ -33,7 +34,7 @@ licenses/Inter-OFL.txt
   Build the tool with `cargo build --release -p lapis-extpack` in `lapis-core` at the pinned tag.
 - The `package-check` workflow packs and verifies both platforms on every push and pull request;
   no key is involved. The repo variable `LAPIS_CORE_REF` selects the `lapis-core` ref used to
-  build `lapis-extpack` (default `v0.1.0-beta.7`, the same tag the release workflow uses).
+  build `lapis-extpack` (default `v0.1.0-beta.9`, the same tag the release workflow uses).
 
 ### Release flow
 

@@ -16,7 +16,9 @@ const BATCH: usize = 64;
 const MENU_DRAW_TRIES: u32 = 3;
 
 /// Runs until the HUD should end. When every sender is gone it shows what is left and
-/// returns [`Exit::Finished`].
+/// returns [`Exit::Finished`]. After the client stopped with sync toasts left to show, the
+/// app ends by itself ([`App::poll`]), at the latest at its deadline, without another
+/// message.
 ///
 /// The window takes input only once the quick menu is on screen, and gives it back before
 /// anything else is drawn after the menu closes. Every end hides the window, which also
@@ -40,6 +42,10 @@ pub fn run<P: Presenter + ?Sized>(app: &mut App, presenter: &mut P, inbox: &Rece
                 presenter.hide();
                 return exit;
             }
+        }
+        if let Flow::Exit(exit) = app.poll(epoch.elapsed()) {
+            presenter.hide();
+            return exit;
         }
         if !app.menu_open() {
             menu_failures = 0;

@@ -19,6 +19,7 @@ fn view(snapshot: SnapshotState) -> MenuView {
             recent: Vec::new(),
             in_progress: Fetched::Unavailable,
             snapshot,
+            saves_sync: None,
         },
         hotkey: Some("Ctrl+Shift+L".into()),
     }
