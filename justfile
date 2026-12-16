@@ -1,10 +1,11 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
-# Run formatting, lints, and tests across the workspace
+# Check every crate file is reached by a mod, then run formatting, lints, and tests across the workspace
 [windows]
 verify:
     @if ((Get-ChildItem -Path crates -Filter Cargo.toml -Recurse -ErrorAction SilentlyContinue).Count -gt 0) { \
         cargo fetch --locked; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+        cargo run -q -p xtask -- mod-check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo fmt --all -- --check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo clippy --workspace --all-targets -- -D warnings; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo test --workspace; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
@@ -12,10 +13,11 @@ verify:
         Write-Host "No workspace crates yet — scaffold check OK."; \
     }
 
-# Run formatting, lints, and tests across the workspace
+# Check every crate file is reached by a mod, then run formatting, lints, and tests across the workspace
 [unix]
 verify:
     cargo fetch --locked
+    cargo run -q -p xtask -- mod-check
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
@@ -23,6 +25,10 @@ verify:
 # Check that docs/reference/ documents every public surface, and nothing that is gone (a required CI job)
 docs-check:
     cargo run -q -p xtask -- docs-check
+
+# Check that every .rs file under crates/*/ and xtask/ is reached by a mod or #[path] (cfg ignored)
+mod-check:
+    cargo run -q -p xtask -- mod-check
 
 # Stage the release tree for a platform (windows|linux) under target/staging
 [windows]

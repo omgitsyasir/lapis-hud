@@ -9,7 +9,7 @@ over the `lapis-rpc` IPC.
 - `crates/lapis-hud-app/` - the overlay window (binary `lapis-hud`).
 - `assets/` - fonts and icons. `packaging/` - release manifests and staging scripts.
 
-Run `just verify` for formatting, clippy and tests.
+Run `just verify` for the module check (`just mod-check`), formatting, clippy and tests.
 
 ## Documentation
 

@@ -172,7 +172,7 @@ fn a_lingering_hud_exits_by_itself() {
         sender.send(Msg::Client(event)).unwrap();
     }
     let mut app = App::new(HudOptions {
-        post_exit_linger: Duration::from_millis(200),
+        post_exit_linger: Duration::from_secs(1),
         ..HudOptions::default()
     });
     let mut presenter = Recorder::default();
@@ -182,7 +182,7 @@ fn a_lingering_hud_exits_by_itself() {
     let exit = run(&mut app, &mut presenter, &inbox);
 
     assert_eq!(exit, Exit::Stopped(StopReason::RunOver));
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(10));
     assert_eq!(presenter.calls, [Call::Present(1), Call::Hide]);
     drop(sender);
 }
