@@ -1,7 +1,5 @@
 //! The quick menu's rows. Each draws at the pen's line and moves the pen past itself.
 
-use std::time::Duration;
-
 use lapis_hud_ipc::{AchievementUnlock, Fetched, InProgress, SnapshotState};
 use tiny_skia::{FillRule, Pixmap, PixmapPaint, Stroke, Transform};
 
@@ -33,7 +31,7 @@ impl Pen<'_> {
     }
 
     /// Fills a rectangle given in physical pixels.
-    fn fill(&mut self, (x, y, w, h): (f32, f32, f32, f32), radius: f32, colour: Rgb) {
+    pub(super) fn fill(&mut self, (x, y, w, h): (f32, f32, f32, f32), radius: f32, colour: Rgb) {
         if let Some(path) = rounded_rect(x, y, w, h, radius) {
             let tone = paint(colour, 1.0);
             let identity = Transform::identity();
@@ -43,7 +41,13 @@ impl Pen<'_> {
     }
 
     /// Outlines a rectangle given in physical pixels, all of the line inside it.
-    fn outline(&mut self, (x, y, w, h): (f32, f32, f32, f32), radius: f32, line: f32, colour: Rgb) {
+    pub(super) fn outline(
+        &mut self,
+        (x, y, w, h): (f32, f32, f32, f32),
+        radius: f32,
+        line: f32,
+        colour: Rgb,
+    ) {
         let half = line / 2.0;
         let Some(path) = rounded_rect(x + half, y + half, w - line, h - line, radius - half) else {
             return;
@@ -84,7 +88,7 @@ const BUTTON: (Weight, f32) = (Weight::Medium, theme::TITLE_SIZE);
 pub(super) const LOADING: &str = "\u{2026}";
 pub(super) const UNAVAILABLE: &str = "Unavailable";
 /// The most characters of an engine's refusal code shown.
-const MAX_CODE: usize = 48;
+pub(super) const MAX_CODE: usize = 48;
 
 pub(super) fn heading(pen: &mut Pen, text: &str) {
     let font = (Weight::SemiBold, theme::MENU_HEADING_SIZE);
@@ -221,9 +225,9 @@ pub(super) fn in_progress_row(pen: &mut Pen, item: &InProgress) {
     progress_bar(pen, fraction);
 }
 
-/// The one thing Enter does, with what came of the last press beside it. Returns the
-/// button, physical.
-pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState) -> Area {
+/// What Enter does unless the switch has the focus, with what came of the last press beside
+/// it. Returns the button, physical.
+pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState, focused: bool) -> Area {
     const TAKE: &str = "Take snapshot";
     let (label, primary, caption) = match state {
         SnapshotState::Unavailable => (TAKE, false, Some((UNAVAILABLE.into(), theme::TEXT_MUTED))),
@@ -250,11 +254,9 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState) -> Area {
     let radius = pen.s(theme::BUTTON_RADIUS);
     let line = pen.s(theme::BORDER).round().max(1.0);
     let text = if primary {
-        // Focused, as the only thing that can be: a 2 px outline 2 px out.
-        let (ring, offset) = (pen.s(2.0).round(), pen.s(2.0).round());
-        let out = ring + offset;
-        let around = (x - out, y - out, width + 2.0 * out, height + 2.0 * out);
-        pen.outline(around, radius + out, ring, theme::ACCENT);
+        if focused {
+            super::toggle::focus_ring(pen, place, radius);
+        }
         pen.fill(place, radius, theme::ACCENT);
         theme::ACCENT_FG
     } else {
@@ -277,18 +279,8 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState) -> Area {
     }
 }
 
-/// `< 1 min`, `42 min` or `1 h 05 min`.
-pub(super) fn playtime(time: Duration) -> String {
-    let minutes = time.as_secs() / 60;
-    match minutes {
-        0 => "< 1 min".into(),
-        1..60 => format!("{minutes} min"),
-        _ => format!("{} h {:02} min", minutes / 60, minutes % 60),
-    }
-}
-
 /// `top` at `alpha` over `under`, opaque.
-fn mix(top: Rgb, under: Rgb, alpha: f32) -> Rgb {
+pub(super) fn mix(top: Rgb, under: Rgb, alpha: f32) -> Rgb {
     let blend = |a: u8, b: u8| (f32::from(a) * alpha + f32::from(b) * (1.0 - alpha)).round() as u8;
     Rgb(
         blend(top.0, under.0),

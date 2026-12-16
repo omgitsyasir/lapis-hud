@@ -2,7 +2,8 @@
 //!
 //! The HUD shares its run's request budget with the game, so it asks little: a burst of
 //! [`HUD_BURST`] then one a second, one query of each kind at a time, and none at all for a
-//! while after the engine says `ipc.rateLimited`.
+//! while after the engine says `ipc.rateLimited`. A `setRunAttribute` also keeps to the
+//! engine's own cap for it ([`SET_GAP`] between sends) on top of all that.
 
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use lapis_ipc_types::{
 use serde_json::Value;
 use tokio::time::Instant;
 
+use crate::attributes_wire;
 use crate::query::{AchievementSummary, MenuAnswer, MenuRequestKind, QueryFailure, SessionInfo};
 
 /// Queries that may be sent at once before the pace drops to one per [`REFILL`].
@@ -23,6 +25,9 @@ pub(crate) const MAX_IN_FLIGHT: usize = 8;
 /// The pause after an `ipc.rateLimited`, doubled for each one in a row up to the longest.
 pub(crate) const COOLDOWN_FIRST: Duration = Duration::from_secs(2);
 pub(crate) const COOLDOWN_LONGEST: Duration = Duration::from_secs(30);
+/// The least time between two `setRunAttribute`s sent: 100 ms, so at most 10 a second.
+pub(crate) const SET_GAP: Duration =
+    Duration::from_millis(1000 / attributes_wire::MAX_SETS_PER_SECOND as u64);
 
 /// What to do with a query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +57,8 @@ pub(crate) struct Calls {
     refilled_at: Instant,
     cooldown_until: Option<Instant>,
     cooldown: Duration,
+    /// When the last `setRunAttribute` was sent.
+    last_set: Option<Instant>,
 }
 
 impl Calls {
@@ -64,6 +71,7 @@ impl Calls {
             refilled_at: now,
             cooldown_until: None,
             cooldown: Duration::ZERO,
+            last_set: None,
         }
     }
 
@@ -73,11 +81,19 @@ impl Calls {
         }
         self.refill(now);
         let cooling = self.cooldown_until.is_some_and(|until| now < until);
-        if cooling || self.tokens == 0 || self.waiting.len() >= MAX_IN_FLIGHT {
+        let set = kind == MenuRequestKind::SetRunAttribute;
+        let too_soon = set
+            && self
+                .last_set
+                .is_some_and(|last| now.saturating_duration_since(last) < SET_GAP);
+        if cooling || too_soon || self.tokens == 0 || self.waiting.len() >= MAX_IN_FLIGHT {
             let code = RATE_LIMITED.to_owned();
             return Admit::Answer(failed(kind, QueryFailure::Refused { code }));
         }
         self.tokens -= 1;
+        if set {
+            self.last_set = Some(now);
+        }
         let id = self.next_id;
         self.next_id += 1;
         let deadline = now + self.timeout;
@@ -168,10 +184,12 @@ pub(crate) fn failed(kind: MenuRequestKind, failure: QueryFailure) -> MenuAnswer
 fn answer(kind: MenuRequestKind, result: Value) -> MenuAnswer {
     let unexpected = failed(kind, QueryFailure::Unexpected);
     match kind {
-        MenuRequestKind::SessionInfo => serde_json::from_value::<SessionInfoResult>(result)
-            .map_or(unexpected, |result| {
-                MenuAnswer::SessionInfo(SessionInfo::from_wire(result))
-            }),
+        MenuRequestKind::SessionInfo => {
+            let attributes = attributes_wire::attributes_of(&result);
+            serde_json::from_value::<SessionInfoResult>(result).map_or(unexpected, |result| {
+                MenuAnswer::SessionInfo(SessionInfo::from_wire(result, attributes))
+            })
+        }
         MenuRequestKind::AchievementSummary => {
             serde_json::from_value::<AchievementSummaryResult>(result)
                 .map_or(unexpected, |result| {
@@ -182,6 +200,9 @@ fn answer(kind: MenuRequestKind, result: Value) -> MenuAnswer {
             Ok(ScheduledResult { scheduled: true }) => MenuAnswer::SnapshotScheduled,
             _ => unexpected,
         },
+        MenuRequestKind::SetRunAttribute => {
+            attributes_wire::attributes_of(&result).map_or(unexpected, MenuAnswer::RunAttributes)
+        }
     }
 }
 
@@ -200,3 +221,7 @@ fn failure(error: &ErrorObject) -> QueryFailure {
 #[cfg(test)]
 #[path = "rpc_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rpc_attribute_tests.rs"]
+mod attribute_tests;

@@ -1,8 +1,9 @@
 # Errors
 
-The HUD sends [`hello`](ipc.md#hello) and, for the quick menu, three queries
+The HUD sends [`hello`](ipc.md#hello) and, for the quick menu, four queries
 ([`sessionInfo`](ipc.md#sessioninfo), [`achievementSummary`](ipc.md#achievementsummary),
-[`takeSnapshot`](ipc.md#takesnapshot)), so the error codes it acts on come from the answers to
+[`takeSnapshot`](ipc.md#takesnapshot) and, since 0.5.0,
+[`setRunAttribute`](ipc.md#setrunattribute)), so the error codes it acts on come from the answers to
 `hello` and to queries. It reads `error.data.code`, and of the JSON-RPC codes only `-32601`
 ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#errors)). For `hello`, any other code, an answer without one (such as
 `-326xx`), and a connection that closes without an answer all count as a refusal. The names
@@ -35,17 +36,22 @@ shown before stays (stale beats blank). The `QueryFailure` is in
 `crates/lapis-hud-ipc/src/query.rs`; the mapping from the answer is `rpc.rs`; what the menu
 does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is logged as
 `query <kind> failed: <failure>`; `Unsupported` once per connection, as
-`the engine predates IPC 1.1: quick-menu queries unavailable`.
+`the engine predates IPC 1.1: quick-menu queries unavailable`, or for `setRunAttribute` as
+`the engine does not take run attributes`. The private switch shows its own captions under it
+([quick-menu.md](quick-menu.md#the-private-switch)): `Refused: <code>` and
+`No answer from Lapis` as the snapshot button does.
 
 | What happened | `QueryFailure` | The quick menu |
 | :--- | :--- | :--- |
 | `-32601`: the engine predates IPC 1.1 | `Unsupported` | The three engine-fed values and the snapshot button say `Unavailable`; nothing more is asked until the next connection |
+| `-32601` to `setRunAttribute`: the engine predates IPC 1.3 | `Unsupported` | The private switch is hidden until the next connection; the other values are not affected |
+| `run.invalidAttribute`, to `setRunAttribute` | `Refused { code: "run.invalidAttribute" }` | The switch keeps its value and says `Refused: run.invalidAttribute` |
 | `-32000` with `data.code`, such as `ipc.runOver` | `Refused { code }` | Values already known stay; the snapshot button says `Refused: <code>` |
 | `ipc.rateLimited`, from the engine or held back by the HUD | `Refused { code: "ipc.rateLimited" }` | As any refusal; the client sends nothing for 2 s, doubling up to 30 s |
 | Any other error code | `Refused { code: "<number>" }` | As any refusal |
 | No answer within 3 s, or queued that long without a connection | `TimedOut` | Values stay; the snapshot button says `No answer from Lapis` |
 | The connection ended first, there was none, or the queue was full | `Lost` | As `TimedOut`; the menu closes on `Disconnected` anyway |
-| A result of the wrong shape, `scheduled: false`, or a label over 128 bytes | `Unexpected` | As `TimedOut` |
+| A result of the wrong shape, `scheduled: false`, a label over 128 bytes, or an attribute key or value out of bounds | `Unexpected` | As `TimedOut` |
 
 ## Codes
 
@@ -131,7 +137,34 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
   ```
 
 - **Notes:** `crates/lapis-hud-ipc/src/rpc.rs` (`Calls::admit`, `Calls::resolve`). The open
-  menu asks two queries every 10 s, far below the 20 a second the run may make.
+  menu asks two queries every 10 s, far below the 20 a second the run may make. A
+  `setRunAttribute` (since 0.5.0) counts against the run's budget and against its own cap of
+  10 a second per connection; the engine answers `ipc.rateLimited` for either, and the HUD
+  holds a set back the same way when the last was sent under 100 ms before.
+
+### `run.invalidAttribute`
+
+- **Since:** 0.5.0
+- **Params:** None.
+- **Result:** A `setRunAttribute` (IPC 1.3) was refused for its key or value: `-32000` with
+  `data.code` `run.invalidAttribute` and `data.paths` (`["/key"]` or `["/value"]`), which the
+  HUD ignores. The HUD checks both before sending, so this means the engine's rules differ
+  from the HUD's. The query fails as `Refused { code: "run.invalidAttribute" }`; nothing is
+  retried.
+- **Errors:** None.
+- **Events:** `ClientEvent::MenuAnswer(MenuAnswer::Failed { kind: SetRunAttribute, failure:
+  Refused { .. } })`. The private switch keeps the value last read and says
+  `Refused: run.invalidAttribute`. Logged as `query SetRunAttribute failed: refused
+  (run.invalidAttribute)`, without the value.
+- **Example:**
+
+  ```jsonl
+  < {"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"run.invalidAttribute","data":{"code":"run.invalidAttribute","paths":["/key"]}}}
+  ```
+
+- **Notes:** `ERROR_INVALID_ATTRIBUTE` in `surface.rs`, written by hand in
+  `crates/lapis-hud-ipc/src/attributes_wire.rs` until `lapis-ipc-types` has it;
+  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`).
 
 ### `-32601`
 
@@ -139,7 +172,9 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
 - **Params:** None.
 - **Result:** JSON-RPC's "method not found", in answer to a query: the engine predates IPC 1.1.
   As the three queries came together in IPC 1.1, any one answered so marks all three as
-  unsupported, `takeSnapshot` included without ever being sent.
+  unsupported, `takeSnapshot` included without ever being sent. To `setRunAttribute` (since
+  0.5.0) it means the engine predates IPC 1.3: only the private switch is hidden, until the
+  next connection; the IPC 1.1 queries go on.
 - **Errors:** None.
 - **Events:** `ClientEvent::MenuAnswer(MenuAnswer::Failed { kind, failure: Unsupported })`.
   The quick menu says `Unavailable` for total playtime, progress, in progress and the snapshot

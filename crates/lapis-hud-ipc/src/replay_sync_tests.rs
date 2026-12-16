@@ -32,7 +32,11 @@ async fn sync_notifications_become_events() {
     for (name, told) in cases {
         let mut run = fresh();
         let (events, _server) = run.events_of(name, 2).await;
-        assert_eq!(events[0], connected(Some("steam")), "{name}");
+        assert_eq!(
+            events[0],
+            connected(Some("steam"), fixture_minor(name)),
+            "{name}"
+        );
         assert_eq!(events[1], told, "{name}");
     }
 }

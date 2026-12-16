@@ -35,6 +35,8 @@ pub(crate) struct Session<S> {
     pub(crate) game_id: String,
     /// The game's own platform, from engines of IPC 1.1 on.
     pub(crate) platform: Option<String>,
+    /// `protocolMinor` from the `hello` answer, since IPC 1.3.
+    pub(crate) protocol_minor: Option<u32>,
     pub(crate) early: Vec<ServerNotification>,
 }
 
@@ -70,6 +72,7 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
                 protocol_version,
                 game_id,
                 platform,
+                protocol_minor,
             } => {
                 if protocol_version != PROTOCOL_VERSION {
                     return Err(Failure::Unsupported);
@@ -79,6 +82,7 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
                     writer,
                     game_id,
                     platform,
+                    protocol_minor,
                     early,
                 });
             }

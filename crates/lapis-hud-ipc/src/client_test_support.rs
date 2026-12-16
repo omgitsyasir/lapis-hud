@@ -99,6 +99,14 @@ impl Engine {
         server.send(&hello_ok(1)).await;
         server
     }
+
+    /// As [`Engine::welcome`], with `protocolMinor` `minor` in the answer (IPC 1.3).
+    pub(crate) async fn welcome_minor(&mut self, minor: u64) -> Server {
+        let mut server = self.accept().await;
+        server.read_hello().await;
+        server.send(&hello_ok_minor(1, minor)).await;
+        server
+    }
 }
 
 pub(crate) struct Server(BufReader<DuplexStream>);
@@ -153,6 +161,13 @@ pub(crate) fn hello_ok(version: u64) -> String {
     json!({"jsonrpc": "2.0", "id": 0, "result": result}).to_string()
 }
 
+/// [`hello_ok`] with `protocolMinor` (IPC 1.3).
+pub(crate) fn hello_ok_minor(version: u64, minor: u64) -> String {
+    let result = json!({"protocolVersion": version, "protocolMinor": minor,
+        "gameId": "game-1", "platform": "steam"});
+    json!({"jsonrpc": "2.0", "id": 0, "result": result}).to_string()
+}
+
 pub(crate) fn hello_refused(code: &str) -> String {
     let error = json!({"code": -32000, "message": code, "data": {"code": code}});
     json!({"jsonrpc": "2.0", "id": 0, "error": error}).to_string()
@@ -166,5 +181,6 @@ pub(crate) fn connected() -> ClientEvent {
     ClientEvent::Connected {
         game_id: "game-1".into(),
         platform: Some("steam".into()),
+        protocol_minor: None,
     }
 }

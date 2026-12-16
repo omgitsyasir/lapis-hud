@@ -14,7 +14,11 @@ wire format lives once in `lapis-core` and is linked, not copied:
 This page says what the HUD itself sends, reads and does. The names are the tables in
 `crates/lapis-hud-ipc/src/surface.rs`; every message is read and written through the serde
 types of `lapis-ipc-types` (`crates/lapis-hud-ipc/src/wire.rs`), and the conformance tests
-check both directions against core's fixtures.
+check both directions against core's fixtures. The exception, until `lapis-ipc-types` has
+them, is IPC 1.3's run attributes ([`setRunAttribute`](#setrunattribute),
+[`runAttributesChanged`](#runattributeschanged), `hello`'s `protocolMinor` and
+`sessionInfo`'s `attributes`): their shapes are written by hand in one module,
+`crates/lapis-hud-ipc/src/attributes_wire.rs`, and core has no fixtures for them yet.
 
 In the examples `>` is a line the HUD sends and `<` one the engine sends; each line ends with
 `\n` on the wire.
@@ -27,7 +31,7 @@ retry rules are in `reconnect.rs`.
 | Step | What happens | Client event / stop reason |
 | :--- | :--- | :--- |
 | Connect | To `LAPIS_IPC_ENDPOINT`, within `hello_timeout` (5 s) | |
-| Handshake | `hello` (`id` 0) is the first line; its answer must come within 5 s | `Connected { game_id, platform }` |
+| Handshake | `hello` (`id` 0) is the first line; its answer must come within 5 s | `Connected { game_id, platform, protocol_minor }` |
 | Queries | Asked through `ClientHandle::queries()`; `id`s 1, 2, 3... per connection; each answer within `request_timeout` (3 s) | `MenuAnswer(..)` |
 | Before the first accepted connection | Retried with backoff (250 ms doubling to 10 s) for up to `give_up_after` (30 s); 3 refusals (`max_rejections`) end it | `Stopped(Unreachable)` / `Stopped(Rejected)` |
 | A connection ends | Retried for `reconnect_window` (1.5 s): at once if it lasted `stable_after` (5 s) or more, else after a flap backoff of 100 ms doubling to 10 s; failed attempts in the window are spaced 100 ms doubling to 400 ms; 2 refusals (`rejections_after_loss`) mean the run is over | `Disconnected`, then `Connected` again, `Stopped(RunOver)` or `Stopped(Unreachable)` |
@@ -50,7 +54,10 @@ retry rules are in `reconnect.rs`.
   After an `ipc.rateLimited` answer nothing is sent for 2 s (`COOLDOWN_FIRST`), doubling
   with each one in a row up to 30 s (`COOLDOWN_LONGEST`) and reset by any result. A query
   held back is answered `Refused { code: "ipc.rateLimited" }` at once, without a line written.
-  The open quick menu asks two queries every 10 s.
+  The open quick menu asks two queries every 10 s. A `setRunAttribute` goes through all of
+  this like any query, and on top keeps to the engine's own cap for it, at most 10 a second
+  per connection: one is held back (answered `ipc.rateLimited` unsent, as above) if the last
+  was sent under 100 ms before (`SET_GAP`).
 - A query with no answer within `request_timeout` is answered `TimedOut`; one that waited in
   the queue that long before a connection could send it is answered `TimedOut` unsent. When
   a connection ends every waiting query is answered `Lost` before `Disconnected`, and a query
@@ -67,8 +74,8 @@ retry rules are in `reconnect.rs`.
   [platform.md](platform.md#exiting-in-time)). Achievement toasts are dropped at once. A signal
   or the end of the desktop session still ends it at once (`crates/lapis-hud-app/src/app.rs`).
   Exit codes are in [errors.md](errors.md#exit-codes).
-- The HUD sends `hello` and, for the quick menu, `sessionInfo`, `achievementSummary` and
-  `takeSnapshot`. `userIdentity`, `achievementUnlocked` (the request), `richPresence`,
+- The HUD sends `hello` and, for the quick menu, `sessionInfo`, `achievementSummary`,
+  `takeSnapshot` and (since 0.5.0, IPC 1.3) `setRunAttribute`. `userIdentity`, `achievementUnlocked` (the request), `richPresence`,
   `saveFlush`, `suspendRequest` and `statsUpdated` are never used.
 
 ## Sent
@@ -82,14 +89,18 @@ retry rules are in `reconnect.rs`.
 - **Result:** `protocolVersion` (number) and `gameId` (string), read as `HelloResult`. Both are
   needed: an answer without either is ignored and the HUD keeps waiting until the 5 s are up.
   `platform` (optional, since IPC 1.1; read since 0.3.0) is the game's own platform, shown in
-  the quick menu's title line; an engine before IPC 1.1 leaves it out and nothing is shown. A
+  the quick menu's title line; an engine before IPC 1.1 leaves it out and nothing is shown.
+  `protocolMinor` (optional, since IPC 1.3; read since 0.5.0) is the engine's minor version;
+  absent means 2 or older. 3 or more shows the quick menu's
+  [private switch](quick-menu.md#the-private-switch); it never makes the HUD refuse an engine,
+  and a value that is not a whole number counts as absent. A
   `protocolVersion` other than 1 stops the client with `UnsupportedProtocol`; the HUD logs
   `the engine speaks another protocol version` and exits 1.
 - **Errors:** `error.data.code` is read. `ipc.tooManyConnections` is retried; `ipc.runOver` and
   `engine.shuttingDown` end the run. Any other code, no code, or the connection closing
   without an answer (how the engine refuses a bad token) is a refusal. See
   [errors.md](errors.md).
-- **Events:** `ClientEvent::Connected { game_id, platform }`, which sets
+- **Events:** `ClientEvent::Connected { game_id, platform, protocol_minor }`, which sets
   `HudState::connection()` to `Connected` and clears the suspend flag; the quick menu forgets
   what the last engine could not answer. The log gets `connected`, or
   `connected (platform steam)`.
@@ -117,7 +128,11 @@ retry rules are in `reconnect.rs`.
 - **Result:** `SessionInfoResult`: `startedAt`, `playtimeSeconds`, `totalPlaytimeSeconds` and
   optional `gameName` (empty counts as absent). The quick menu shows `playtimeSeconds` as
   "This session", `totalPlaytimeSeconds` as "Total playtime" and `gameName` as its title. A
-  result of another shape is `Unexpected`.
+  result of another shape is `Unexpected`. Since 0.5.0 `attributes` (IPC 1.3: the run's
+  attributes, an object of strings, `{}` when none) is read as `RunAttributes` into
+  `SessionInfo::attributes`: it sets the private switch. Absent or malformed (a value that is
+  not a string, more than 32 entries) it is `None`, the switch shows `Unavailable` and can't
+  be flipped; the rest of the answer still counts.
 - **Errors:** `-32601` (an engine before IPC 1.1): `Unsupported`, and the three queries show
   `Unavailable` and are not asked again until the next connection. `ipc.rateLimited`: a
   cooldown (see the lifecycle). `ipc.runOver`: `Refused`, then the engine closes the
@@ -184,6 +199,48 @@ retry rules are in `reconnect.rs`.
 - **Notes:** Only on Enter in the open quick menu, and never while one is waiting for its
   answer. Never sent to find out whether the engine supports it: a `-32601` to either data
   query marks it unavailable too. Spec: [takeSnapshot](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#takesnapshot).
+
+### `setRunAttribute`
+
+- **Since:** 0.5.0
+- **Params:** `key`: always `"private"` from the quick menu; `value`: `"true"` to make the
+  run private, or `null` to remove the attribute. `value` is always written, `null`
+  included. The encoder checks the key (`^[a-z][A-Za-z0-9.]{0,63}$`) and the value (at most
+  256 bytes) before anything is sent; one out of bounds is answered `Unexpected` unsent.
+- **Result:** `{"attributes":{...}}`: every attribute of the run after the change, read as
+  `RunAttributes` (an object of at most 32 strings; anything else is `Unexpected`). Only
+  `"true"` makes `private` on: `"false"`, `"TRUE"` or any other value is off.
+- **Errors:** `ipc.rateLimited`: `Refused`, and the cooldown of every query (see the
+  lifecycle); also what a set held back by the HUD's own limits gets. `ipc.runOver`:
+  `Refused`, then the engine closes the connection. `run.invalidAttribute`: `Refused`, shown as
+  `Refused: run.invalidAttribute` ([errors.md](errors.md#runinvalidattribute)). `-32601`: the
+  engine does not take run attributes: `Unsupported`, the switch is hidden until the next
+  connection and the IPC 1.1 queries are not affected; it is never sent to an engine whose
+  `hello` had no `protocolMinor` of 3 or more. No answer in 3 s: `TimedOut`; the connection
+  ending first: `Lost`. Every failure keeps the value last read.
+- **Events:** `ClientEvent::MenuAnswer(MenuAnswer::RunAttributes(..))`, or
+  `MenuAnswer::Failed { kind: SetRunAttribute, failure }`. A `-32601` is logged once per
+  connection as `the engine does not take run attributes`; other failures but `Lost` as
+  `query SetRunAttribute failed: ...`. Values never are.
+- **Example:**
+
+  ```jsonl
+  > {"jsonrpc":"2.0","id":3,"method":"setRunAttribute","params":{"key":"private","value":"true"}}
+  < {"jsonrpc":"2.0","id":3,"result":{"attributes":{"private":"true"}}}
+  > {"jsonrpc":"2.0","id":4,"method":"setRunAttribute","params":{"key":"private","value":null}}
+  < {"jsonrpc":"2.0","id":4,"result":{"attributes":{}}}
+  ```
+
+  A refusal:
+
+  ```jsonl
+  < {"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"run.invalidAttribute","data":{"code":"run.invalidAttribute","paths":["/key"]}}}
+  ```
+
+- **Notes:** Only on Enter or Space with the quick menu's switch focused, and never while one
+  is waiting for its answer or while the value is unknown. It shares the HUD's request budget
+  and is held to 10 a second besides. `encode_set` in
+  `crates/lapis-hud-ipc/src/attributes_wire.rs`; the switch is `private_switch.rs`. Spec: the agreed draft contract `contracts/p8-service-context.md` §P8-core-03 in `lapis-program` (a link to `lapis-ipc.md` follows when core's commit lands).
 
 ## Consumed
 
@@ -309,3 +366,26 @@ retry rules are in `reconnect.rs`.
   in the host, not through the HUD. Like `syncStateChanged` it may arrive after the game exits.
   `conflict_from_notice` in `crates/lapis-hud-ipc/src/sync.rs`. Spec:
   [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12).
+
+### `runAttributesChanged`
+
+- **Since:** 0.5.0
+- **Params:** `attributes`: every attribute of the run (IPC 1.3), the full map, an object of
+  at most 32 strings. Anything else (a member missing or not an object, a value that is not a
+  string, more than 32 entries) drops the notice.
+- **Result:** None: a notification has no answer.
+- **Errors:** None: a malformed one is ignored (see Params).
+- **Events:** `ClientEvent::RunAttributesChanged(RunAttributes)`. `HudState` ignores it; the
+  quick menu keeps it as the current value of its private switch, open or not, without
+  opening or redrawing anything. A flip that is waiting for its answer keeps waiting.
+- **Example:**
+
+  ```jsonl
+  < {"jsonrpc":"2.0","method":"runAttributesChanged","params":{"attributes":{"private":"true"}}}
+  ```
+
+- **Notes:** Sent to every connection of the run on any real change, the HUD's own and the
+  host's included, so it arrives after the HUD's own `setRunAttribute` too. One that arrives
+  before the answer to `hello` is kept like any early notice. Values are never logged, and
+  `RunAttributes`'s `Debug` shows the keys only. `notice` in
+  `crates/lapis-hud-ipc/src/attributes_wire.rs`. Spec: the agreed draft contract `contracts/p8-service-context.md` §P8-core-03 in `lapis-program` (a link to `lapis-ipc.md` follows when core's commit lands).

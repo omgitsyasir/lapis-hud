@@ -9,49 +9,17 @@
 
 use std::time::Duration;
 
+use crate::attributes::RunAttributes;
+use crate::fetched::Fetched;
+use crate::private_switch::{PrivateRun, PrivateSwitch};
 use crate::query::{
-    AchievementSummary, InProgress, MenuAnswer, MenuRequestKind, QueryFailure, SessionInfo,
+    AchievementSummary, InProgress, MenuAnswer, MenuRequest, MenuRequestKind, QueryFailure,
+    SessionInfo,
 };
 use crate::{AchievementUnlock, Connection, HudState, SavesSync};
 
 /// Unlocks the menu lists.
 pub const RECENT_SHOWN: usize = 5;
-
-/// A value only the engine knows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Fetched<T> {
-    /// Asked for, not answered yet.
-    Loading,
-    Known(T),
-    /// Not to be had: no engine, an engine that predates it, or a failure with nothing
-    /// known before.
-    Unavailable,
-}
-
-impl<T> Fetched<T> {
-    pub fn as_ref(&self) -> Fetched<&T> {
-        match self {
-            Self::Loading => Fetched::Loading,
-            Self::Known(value) => Fetched::Known(value),
-            Self::Unavailable => Fetched::Unavailable,
-        }
-    }
-
-    pub fn map<U>(self, change: impl FnOnce(T) -> U) -> Fetched<U> {
-        match self {
-            Self::Loading => Fetched::Loading,
-            Self::Known(value) => Fetched::Known(change(value)),
-            Self::Unavailable => Fetched::Unavailable,
-        }
-    }
-
-    pub fn known(self) -> Option<T> {
-        match self {
-            Self::Known(value) => Some(value),
-            Self::Loading | Self::Unavailable => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SnapshotState {
@@ -80,6 +48,8 @@ pub struct MenuAnswers {
     session_failed: bool,
     summary_failed: bool,
     snapshot: SnapshotState,
+    /// The `private` run attribute (IPC 1.3).
+    private: PrivateRun,
 }
 
 impl MenuAnswers {
@@ -100,12 +70,23 @@ impl MenuAnswers {
                 true => SnapshotState::Ready,
                 false => SnapshotState::Unavailable,
             },
+            private: PrivateRun::new(supports(MenuRequestKind::SetRunAttribute)),
         }
     }
 
     pub fn apply(&mut self, answer: MenuAnswer) {
+        if let MenuAnswer::Failed {
+            kind: MenuRequestKind::SessionInfo,
+            failure,
+        } = &answer
+        {
+            if *failure != QueryFailure::Lost {
+                self.private.info_failed();
+            }
+        }
         match answer {
             MenuAnswer::SessionInfo(info) => {
+                self.private.session_info(info.attributes.as_ref());
                 self.session = Some(info);
                 self.session_failed = false;
             }
@@ -114,10 +95,12 @@ impl MenuAnswers {
                 self.summary_failed = false;
             }
             MenuAnswer::SnapshotScheduled => self.snapshot_answered(SnapshotState::Scheduled),
+            MenuAnswer::RunAttributes(attributes) => self.private.answered(attributes),
+            // IPC 1.3's setRunAttribute says nothing about the IPC 1.1 queries.
             MenuAnswer::Failed {
                 kind,
                 failure: QueryFailure::Unsupported,
-            } => {
+            } if kind != MenuRequestKind::SetRunAttribute => {
                 // The three came together in IPC 1.1: none of them is there.
                 self.unsupported = true;
                 let waiting = self.snapshot == SnapshotState::Requested;
@@ -126,6 +109,7 @@ impl MenuAnswers {
                 }
             }
             MenuAnswer::Failed { kind, failure } => match kind {
+                MenuRequestKind::SetRunAttribute => self.private.failed(failure),
                 MenuRequestKind::SessionInfo => self.session_failed = true,
                 MenuRequestKind::AchievementSummary => self.summary_failed = true,
                 MenuRequestKind::TakeSnapshot => self.snapshot_answered(match failure {
@@ -142,8 +126,10 @@ impl MenuAnswers {
         }
     }
 
-    /// A new connection: a new engine may know what the last one didn't.
-    pub fn connected(&mut self) {
+    /// A new connection, with the IPC minor version its `hello` said: a new engine may know
+    /// what the last one didn't.
+    pub fn connected(&mut self, protocol_minor: Option<u32>) {
+        self.private.connected(protocol_minor);
         self.unsupported = false;
         self.session_failed = false;
         self.summary_failed = false;
@@ -164,6 +150,22 @@ impl MenuAnswers {
             }
             SnapshotState::Unavailable | SnapshotState::Requested => false,
         }
+    }
+
+    /// The engine says what the run's attributes now are.
+    pub fn attributes_changed(&mut self, attributes: RunAttributes) {
+        self.private.attributes_changed(attributes);
+    }
+
+    /// The request that flips the `private` switch, when it may be flipped now; that marks
+    /// it asked for.
+    pub fn private_requested(&mut self) -> Option<MenuRequest> {
+        self.private.request()
+    }
+
+    /// The flip asked for could not be sent.
+    pub fn private_not_sent(&mut self) {
+        self.private.not_sent();
     }
 
     /// The snapshot asked for could not be sent.
@@ -216,6 +218,9 @@ pub struct QuickMenu {
     /// How the sync of the game's saves stands, as last told this run; `None` until a
     /// `syncStateChanged` about the saves arrives. Kept through reconnects.
     pub saves_sync: Option<SavesSync>,
+    /// The switch for the run attribute `private`; `None` hides it (no engine of IPC 1.3 or
+    /// later on the current connection).
+    pub private: Option<PrivateSwitch>,
 }
 
 impl QuickMenu {
@@ -256,6 +261,7 @@ impl QuickMenu {
             in_progress: answers.fetched(in_progress, 1, failed.1, live),
             snapshot: answers.snapshot.clone(),
             saves_sync: hud.saves_sync().cloned(),
+            private: answers.private.view(live),
         }
     }
 }

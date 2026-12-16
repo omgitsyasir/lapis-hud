@@ -4,7 +4,9 @@ use std::io;
 use std::sync::mpsc::{channel, Sender};
 use std::thread;
 
-use lapis_hud_ipc::{ClientEvent, ClientOptions, IpcConfig, IpcQueries, MenuAnswer, QueryFailure};
+use lapis_hud_ipc::{
+    ClientEvent, ClientOptions, IpcConfig, IpcQueries, MenuAnswer, MenuRequestKind, QueryFailure,
+};
 
 use crate::app::Msg;
 use crate::log;
@@ -64,6 +66,7 @@ async fn listen(config: IpcConfig, inbox: Sender<Msg>, ready: Sender<IpcQueries>
 #[derive(Debug, Default)]
 struct Notes {
     told_unsupported: bool,
+    told_no_attributes: bool,
 }
 
 impl Notes {
@@ -73,6 +76,7 @@ impl Notes {
         match event {
             ClientEvent::Connected { platform, .. } => {
                 self.told_unsupported = false;
+                self.told_no_attributes = false;
                 match platform {
                     Some(platform) => log::line(&format!("connected (platform {platform})")),
                     None => log::line("connected"),
@@ -82,6 +86,11 @@ impl Notes {
             ClientEvent::Stopped(reason) => log::line(&format!("stopped: {reason:?}")),
             ClientEvent::MenuAnswer(MenuAnswer::Failed { kind, failure }) => match failure {
                 QueryFailure::Lost => {}
+                QueryFailure::Unsupported if *kind == MenuRequestKind::SetRunAttribute => {
+                    if !std::mem::replace(&mut self.told_no_attributes, true) {
+                        log::line("the engine does not take run attributes");
+                    }
+                }
                 QueryFailure::Unsupported => {
                     if !std::mem::replace(&mut self.told_unsupported, true) {
                         log::line("the engine predates IPC 1.1: quick-menu queries unavailable");
@@ -89,8 +98,10 @@ impl Notes {
                 }
                 failure => log::line(&format!("query {kind:?} failed: {failure}")),
             },
-            // Nothing of a sync notice is logged: the remote is a name the user chose.
+            // Nothing of a sync notice is logged: the remote is a name the user chose. Nor
+            // any attribute value.
             ClientEvent::MenuAnswer(_)
+            | ClientEvent::RunAttributesChanged(_)
             | ClientEvent::AchievementUnlocked(_)
             | ClientEvent::SyncStateChanged(_)
             | ClientEvent::ConflictDetected { .. }

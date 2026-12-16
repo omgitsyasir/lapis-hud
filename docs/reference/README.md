@@ -25,7 +25,8 @@ Every entry is a heading `` ### `name` `` followed by these fields, as list item
 - A field that does not apply says `None.` (or `None:` and why).
 - **Since** is the `lapis-hud` version that introduced the entry; today's surface is `0.1.0`
   except the `0.3.0` entries (the quick menu's queries and the errors they bring) and the
-  `0.4.0` ones (the sync notices of IPC 1.2).
+  `0.4.0` ones (the sync notices of IPC 1.2) and the `0.5.0` ones (the run attributes of
+  IPC 1.3: `setRunAttribute`, `runAttributesChanged`, `run.invalidAttribute`).
 - Other `###` headings are not allowed on a checked page; use `##` for sections.
 - Cross-repo protocols live once in `lapis-core` and are linked, not copied:
   [lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md)
@@ -63,11 +64,13 @@ and this page are not entry-checked. The check is a required CI job (`docs-check
 | [`sessionInfo`](ipc.md#sessioninfo) | Query: the session's playtimes and the game's name, for the quick menu |
 | [`achievementSummary`](ipc.md#achievementsummary) | Query: achievement counts, recent unlocks and progress, for the quick menu |
 | [`takeSnapshot`](ipc.md#takesnapshot) | Query: a snapshot of the save, on Enter in the quick menu |
+| [`setRunAttribute`](ipc.md#setrunattribute) | Query (IPC 1.3): flips the run attribute `private` from the quick menu's switch |
 | [`achievementUnlocked`](ipc.md#achievementunlocked) | Notification: queue a toast |
 | [`suspended`](ipc.md#suspended) | Notification: the game is suspended; toasts keep their time |
 | [`resumed`](ipc.md#resumed) | Notification: the game runs again |
 | [`syncStateChanged`](ipc.md#syncstatechanged) | Notification (IPC 1.2): how the saves' sync stands; a toast when it finishes, fails or goes offline |
 | [`conflictDetected`](ipc.md#conflictdetected) | Notification (IPC 1.2): the saves diverged between devices; always a toast |
+| [`runAttributesChanged`](ipc.md#runattributeschanged) | Notification (IPC 1.3): every attribute of the run; keeps the private switch current |
 
 ### Errors: [errors.md](errors.md)
 
@@ -77,6 +80,7 @@ and this page are not entry-checked. The check is a required CI job (`docs-check
 | [`ipc.runOver`](errors.md#ipcrunover) | The run is over: the HUD exits |
 | [`engine.shuttingDown`](errors.md#engineshuttingdown) | The engine is going away: the HUD exits |
 | [`ipc.rateLimited`](errors.md#ipcratelimited) | A query over the run's budget: the client cools down |
+| [`run.invalidAttribute`](errors.md#runinvalidattribute) | A `setRunAttribute` refused for its key or value: the switch says so |
 | [`-32601`](errors.md#-32601) | An engine before IPC 1.1: the quick menu's queries are unavailable |
 
 Also there: how every failure ends, how a query failure ends, and the
@@ -115,6 +119,7 @@ Also there: how every failure ends, how a query failure ends, and the
 | Total playtime | `sessionInfo` |
 | Progress | `achievementSummary` |
 | In progress | `achievementSummary` |
+| Play privately (this session) | `sessionInfo` (`attributes`), `runAttributesChanged`, set with `setRunAttribute`; shown from IPC 1.3 (`hello`'s `protocolMinor`) |
 | Take snapshot | `takeSnapshot` |
 | Saves | `syncStateChanged` (dataset `saves`) |
 

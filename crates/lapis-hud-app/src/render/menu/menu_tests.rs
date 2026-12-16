@@ -20,8 +20,10 @@ fn view(snapshot: SnapshotState) -> MenuView {
             in_progress: Fetched::Unavailable,
             snapshot,
             saves_sync: None,
+            private: None,
         },
         hotkey: Some("Ctrl+Shift+L".into()),
+        focus: MenuItem::Snapshot,
     }
 }
 
@@ -151,7 +153,7 @@ fn a_frame_with_a_menu_is_not_drawn_as_toasts() {
 #[test]
 fn playtime_reads_naturally() {
     use std::time::Duration;
-    let read = |seconds| sections::playtime(Duration::from_secs(seconds));
+    let read = |seconds| playtime(Duration::from_secs(seconds));
     assert_eq!(read(59), "< 1 min");
     assert_eq!(read(42 * 60), "42 min");
     assert_eq!(read(65 * 60), "1 h 05 min");

@@ -162,6 +162,7 @@ fn a_lingering_hud_exits_by_itself() {
     let connected = ClientEvent::Connected {
         game_id: "game".into(),
         platform: None,
+        protocol_minor: None,
     };
     for event in [
         connected,

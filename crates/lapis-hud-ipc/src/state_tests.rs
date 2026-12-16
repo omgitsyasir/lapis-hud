@@ -117,6 +117,7 @@ fn apply_says_whether_what_is_shown_changed() {
     let connected = ClientEvent::Connected {
         game_id: "game".into(),
         platform: None,
+        protocol_minor: None,
     };
     let steps = [
         (connected, true),
@@ -153,7 +154,12 @@ fn the_connection_is_followed() {
 
     let game_id = "game".to_owned();
     let platform = Some("steam".to_owned());
-    state.apply(ClientEvent::Connected { game_id, platform }, secs(0));
+    let connected = ClientEvent::Connected {
+        game_id,
+        platform,
+        protocol_minor: None,
+    };
+    state.apply(connected, secs(0));
     assert!(matches!(
         state.connection(),
         Connection::Connected { game_id, platform }
@@ -220,6 +226,7 @@ fn the_session_log_is_fed_by_apply() {
     let connected = ClientEvent::Connected {
         game_id: "game".into(),
         platform: None,
+        protocol_minor: None,
     };
     state.apply(connected, secs(5));
     assert_eq!(state.session().started_at(), Some(secs(5)));

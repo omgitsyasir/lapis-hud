@@ -4,6 +4,9 @@
 mod fit;
 mod sections;
 mod status;
+mod toggle;
+
+use std::time::Duration;
 
 use tiny_skia::{FillRule, Pixmap, PixmapPaint, Rect, Transform};
 
@@ -11,7 +14,7 @@ use lapis_hud_ipc::Fetched;
 
 use super::text::{clean, Fonts, Weight};
 use super::{paint, rounded_rect, theme, Area};
-use crate::menu::MenuView;
+use crate::menu::{MenuItem, MenuView};
 use crate::sync_text::{status_value, Tone};
 use sections::Pen;
 
@@ -24,6 +27,9 @@ pub(super) struct Drawn {
     pub(super) button: Area,
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) progress: Option<Area>,
+    /// The `private` switch, when shown.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) toggle: Option<Area>,
 }
 
 /// The whole screen, `screen` physical pixels, with the menu at `scale`, or with fewer list
@@ -52,7 +58,7 @@ pub(super) fn draw(
         width: width - 2.0 * inset,
         top: theme::BORDER + theme::MENU_PADDING,
     };
-    let (button, progress) = contents(&mut pen, view);
+    let (button, progress, toggle) = contents(&mut pen, view);
     let height = (s(pen.top) + inset).round().min(screen_height);
 
     let mut pixmap = Pixmap::new(screen.0, screen.1)?;
@@ -98,11 +104,13 @@ pub(super) fn draw(
         },
         button: moved(button),
         progress: progress.map(moved),
+        toggle: toggle.map(moved),
     })
 }
 
-/// Everything in the panel, top to bottom. Returns the button and the progress bar.
-fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
+/// Everything in the panel, top to bottom. Returns the button, the progress bar and the
+/// switch.
+fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>) {
     let menu = &view.menu;
     sections::heading(pen, "Quick menu");
     if let Some(line) = title_line(menu.title.as_deref(), menu.platform.as_deref()) {
@@ -111,10 +119,10 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
 
     pen.advance(theme::MENU_SECTION_GAP);
     section(pen, "Session");
-    let session = menu.session_playtime.map(sections::playtime);
+    let session = menu.session_playtime.map(playtime);
     let session = session.unwrap_or_else(|| "Not connected".into());
     sections::label_value_row(pen, "This session", Fetched::Known(&session));
-    let total = menu.total_playtime.clone().map(sections::playtime);
+    let total = menu.total_playtime.clone().map(playtime);
     let total = total.as_ref().map(String::as_str);
     sections::label_value_row(pen, "Total playtime", total);
     if let Some(saves) = &menu.saves_sync {
@@ -188,15 +196,30 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>) {
         }
     }
 
+    let toggle = menu.private.as_ref().map(|switch| {
+        pen.advance(theme::MENU_SECTION_GAP);
+        toggle::private_row(pen, switch, view.focus == MenuItem::Private)
+    });
     pen.advance(theme::MENU_SECTION_GAP);
-    let button = sections::snapshot_button(pen, &menu.snapshot);
+    let focused = view.focus == MenuItem::Snapshot;
+    let button = sections::snapshot_button(pen, &menu.snapshot, focused);
     pen.advance(theme::MENU_SECTION_GAP);
     let hint = match &view.hotkey {
         Some(hotkey) => format!("{hotkey} or Esc to close"),
         None => "Esc to close".into(),
     };
     sections::small(pen, &hint, Weight::Regular, theme::TEXT_MUTED);
-    (button, progress)
+    (button, progress, toggle)
+}
+
+/// `< 1 min`, `42 min` or `1 h 05 min`.
+fn playtime(time: Duration) -> String {
+    let minutes = time.as_secs() / 60;
+    match minutes {
+        0 => "< 1 min".into(),
+        1..60 => format!("{minutes} min"),
+        _ => format!("{} h {:02} min", minutes / 60, minutes % 60),
+    }
 }
 
 /// `title · platform` when both are known, else whichever is.
@@ -224,3 +247,7 @@ mod tests;
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod status_tests;
+
+#[cfg(test)]
+#[path = "toggle_tests.rs"]
+mod toggle_tests;

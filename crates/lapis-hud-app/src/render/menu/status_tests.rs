@@ -20,8 +20,10 @@ fn view(saves_sync: Option<SavesSync>) -> MenuView {
             in_progress: Fetched::Unavailable,
             snapshot: SnapshotState::Unavailable,
             saves_sync,
+            private: None,
         },
         hotkey: None,
+        focus: MenuItem::Snapshot,
     }
 }
 

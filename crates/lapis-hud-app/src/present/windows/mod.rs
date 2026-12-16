@@ -67,12 +67,14 @@ fn target() -> Result<Target, String> {
 }
 
 /// What the window was told, in order: the session's end, one toggle per hotkey press, Esc
-/// (or switching away), then Enter.
+/// (or switching away), Up, Down, then Enter or Space.
 fn events(pumped: ffi::Pumped) -> Vec<PlatformEvent> {
     let toggle = PlatformEvent::Menu(MenuInput::Toggle);
     let toggles = std::iter::repeat_n(toggle, pumped.toggles as usize);
     let flagged = [
         (pumped.dismiss, PlatformEvent::Menu(MenuInput::Dismiss)),
+        (pumped.previous, PlatformEvent::Menu(MenuInput::Previous)),
+        (pumped.next, PlatformEvent::Menu(MenuInput::Next)),
         (pumped.activate, PlatformEvent::Menu(MenuInput::Activate)),
     ];
     let flagged = flagged.into_iter().filter(|(happened, _)| *happened);
@@ -166,5 +168,24 @@ mod tests {
             ..ffi::Pumped::default()
         };
         assert_eq!(events(ending), [PlatformEvent::SessionEnd, toggle]);
+    }
+
+    #[test]
+    fn the_focus_keys_come_between_dismiss_and_activate() {
+        let every = ffi::Pumped {
+            dismiss: true,
+            previous: true,
+            next: true,
+            activate: true,
+            ..ffi::Pumped::default()
+        };
+        let menu = PlatformEvent::Menu;
+        let wanted = [
+            menu(MenuInput::Dismiss),
+            menu(MenuInput::Previous),
+            menu(MenuInput::Next),
+            menu(MenuInput::Activate),
+        ];
+        assert_eq!(events(every), wanted);
     }
 }

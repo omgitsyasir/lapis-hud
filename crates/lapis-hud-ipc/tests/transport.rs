@@ -9,7 +9,7 @@ use tokio::time::timeout;
 #[path = "support/engine.rs"]
 mod engine;
 
-use engine::{hang_up, welcome, Engine, TOKEN};
+use engine::{hang_up, welcome, welcome_minor, Engine, TOKEN};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -21,6 +21,7 @@ fn connected() -> Option<ClientEvent> {
     Some(ClientEvent::Connected {
         game_id: "g".into(),
         platform: None,
+        protocol_minor: None,
     })
 }
 
@@ -68,4 +69,20 @@ async fn a_run_that_is_over_stops_the_client_soon() {
 
     assert_eq!(stopped, Some(ClientEvent::Stopped(StopReason::RunOver)));
     refusing.abort();
+}
+
+#[tokio::test]
+async fn the_minor_version_of_hello_arrives_with_connected() {
+    let mut engine = Engine::bind();
+    let config = IpcConfig::new(engine.endpoint.clone(), TOKEN).unwrap();
+    let (handle, mut events) = spawn(config, ClientOptions::default());
+
+    let _server = welcome_minor(engine.accept().await, 3).await;
+    let connected = Some(ClientEvent::Connected {
+        game_id: "g".into(),
+        platform: None,
+        protocol_minor: Some(3),
+    });
+    assert_eq!(next(&mut events).await, connected);
+    timeout(PATIENCE, handle.shutdown()).await.unwrap();
 }

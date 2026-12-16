@@ -155,7 +155,9 @@ impl HudState {
         // An event only adds toasts to the screen or clears it, so their number will do.
         let before = (self.connection.clone(), self.suspended, self.visible.len());
         match event {
-            ClientEvent::Connected { game_id, platform } => {
+            ClientEvent::Connected {
+                game_id, platform, ..
+            } => {
                 self.connection = Connection::Connected { game_id, platform };
                 self.suspended = false;
                 self.closed_at = None;
@@ -182,7 +184,7 @@ impl HudState {
             ClientEvent::Suspended => self.suspended = true,
             ClientEvent::Resumed => self.suspended = false,
             // The quick menu's business.
-            ClientEvent::MenuAnswer(_) => {}
+            ClientEvent::MenuAnswer(_) | ClientEvent::RunAttributesChanged(_) => {}
             ClientEvent::Disconnected => {
                 self.connection = Connection::Disconnected;
                 // Whether the game still is can no longer be known.

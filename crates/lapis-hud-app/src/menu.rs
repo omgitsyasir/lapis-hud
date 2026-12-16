@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use lapis_hud_ipc::{
     HudState, MenuAnswer, MenuAnswers, MenuRefresh, MenuRequest, NoQueries, QueryFailure,
-    QuickMenu, QuickMenuSource,
+    QuickMenu, QuickMenuSource, RunAttributes,
 };
 
 use crate::hotkey::{default_hotkey, Setting};
@@ -17,8 +17,21 @@ pub enum MenuInput {
     Toggle,
     /// Esc, or switching away.
     Dismiss,
-    /// Enter: takes a snapshot.
+    /// Up: focus the item above.
+    Previous,
+    /// Down: focus the item below.
+    Next,
+    /// Enter or Space: the focused item.
     Activate,
+}
+
+/// What can have the focus in the menu, top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItem {
+    /// The switch for the run attribute `private`, when it is shown.
+    Private,
+    /// The snapshot button, focused each time the menu opens.
+    Snapshot,
 }
 
 /// The menu as drawn.
@@ -28,6 +41,8 @@ pub struct MenuView {
     pub menu: QuickMenu,
     /// The hotkey's label, if there is one.
     pub hotkey: Option<String>,
+    /// The focused item: always [`MenuItem::Snapshot`] while the switch is hidden.
+    pub focus: MenuItem,
 }
 
 #[derive(Debug)]
@@ -38,6 +53,7 @@ pub struct MenuController {
     source: Box<dyn QuickMenuSource>,
     answers: MenuAnswers,
     refresh: MenuRefresh,
+    focus: MenuItem,
 }
 
 impl Default for MenuController {
@@ -61,6 +77,7 @@ impl MenuController {
             source,
             answers,
             refresh,
+            focus: MenuItem::Snapshot,
         }
     }
 
@@ -74,6 +91,7 @@ impl MenuController {
             return;
         }
         self.open = true;
+        self.focus = MenuItem::Snapshot;
         hud.set_held(true);
         let asks = self.refresh.opened(now);
         self.ask(asks);
@@ -113,14 +131,42 @@ impl MenuController {
             MenuInput::Toggle if self.open => self.close(hud),
             MenuInput::Toggle => self.open(hud, now),
             MenuInput::Dismiss => self.close(hud),
-            MenuInput::Activate => {
-                if self.open && self.answers.snapshot_requested() {
-                    let snapshot = MenuRequest::TakeSnapshot { label: None };
-                    if !self.source.request(snapshot) {
-                        self.answers.snapshot_not_sent();
+            // Clamped, no wrap: with two items a repeated key changes nothing more.
+            MenuInput::Previous if self.open && self.switch_shown(hud, now) => {
+                self.focus = MenuItem::Private;
+            }
+            MenuInput::Next if self.open => self.focus = MenuItem::Snapshot,
+            MenuInput::Previous | MenuInput::Next => {}
+            MenuInput::Activate if !self.open => {}
+            MenuInput::Activate => match self.focused(hud, now) {
+                MenuItem::Private => {
+                    if let Some(flip) = self.answers.private_requested() {
+                        if !self.source.request(flip) {
+                            self.answers.private_not_sent();
+                        }
                     }
                 }
-            }
+                MenuItem::Snapshot => {
+                    if self.answers.snapshot_requested() {
+                        let snapshot = MenuRequest::TakeSnapshot { label: None };
+                        if !self.source.request(snapshot) {
+                            self.answers.snapshot_not_sent();
+                        }
+                    }
+                }
+            },
+        }
+    }
+
+    fn switch_shown(&self, hud: &HudState, now: Duration) -> bool {
+        QuickMenu::build(hud, &self.answers, now).private.is_some()
+    }
+
+    /// The focus as it takes effect: the snapshot button while the switch is hidden.
+    fn focused(&self, hud: &HudState, now: Duration) -> MenuItem {
+        match self.focus {
+            MenuItem::Private if self.switch_shown(hud, now) => MenuItem::Private,
+            _ => MenuItem::Snapshot,
         }
     }
 
@@ -130,10 +176,16 @@ impl MenuController {
         self.answers.apply(answer);
     }
 
-    /// A new connection: what the last engine could not answer may be asked again.
-    pub fn connected(&mut self) {
-        self.answers.connected();
+    /// A new connection, with the IPC minor version its `hello` said: what the last engine
+    /// could not answer may be asked again.
+    pub fn connected(&mut self, protocol_minor: Option<u32>) {
+        self.answers.connected(protocol_minor);
         self.refresh.connected();
+    }
+
+    /// The engine says what the run's attributes now are; like an answer, open or not.
+    pub fn attributes_changed(&mut self, attributes: RunAttributes) {
+        self.answers.attributes_changed(attributes);
     }
 
     /// What to draw; `None` while closed.
@@ -142,11 +194,16 @@ impl MenuController {
             return None;
         }
         let mut menu = QuickMenu::build(hud, &self.answers, now);
+        let focus = match (self.focus, &menu.private) {
+            (MenuItem::Private, Some(_)) => MenuItem::Private,
+            _ => MenuItem::Snapshot,
+        };
         menu.session_playtime = menu.session_playtime.map(whole_minutes);
         menu.total_playtime = menu.total_playtime.clone().map(whole_minutes);
         Some(MenuView {
             menu,
             hotkey: self.hotkey_label.clone(),
+            focus,
         })
     }
 }
@@ -158,3 +215,7 @@ fn whole_minutes(time: Duration) -> Duration {
 #[cfg(test)]
 #[path = "menu_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "menu_private_tests.rs"]
+mod private_tests;

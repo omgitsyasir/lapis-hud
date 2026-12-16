@@ -87,12 +87,17 @@ impl App {
                 self.menu.answer(answer);
                 return Flow::Continue;
             }
+            Msg::Client(ClientEvent::RunAttributesChanged(attributes)) => {
+                // As an answer: never opens the menu or takes the input.
+                self.menu.attributes_changed(attributes);
+                return Flow::Continue;
+            }
             Msg::Client(event) => event,
         };
         match event {
             // The run may be over: the menu should not stay over the game meanwhile.
             ClientEvent::Disconnected => self.menu.close(&mut self.hud),
-            ClientEvent::Connected { .. } => self.menu.connected(),
+            ClientEvent::Connected { protocol_minor, .. } => self.menu.connected(protocol_minor),
             _ => {}
         }
         self.hud.apply(event, now);

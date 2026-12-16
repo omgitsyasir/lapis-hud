@@ -45,6 +45,14 @@ fn query(send: &Value) -> Option<MenuRequest> {
         "takeSnapshot" => Some(MenuRequest::TakeSnapshot {
             label: label.map(str::to_owned),
         }),
+        // No fixture until IPC 1.3 lands (P8-hud-01 phase B).
+        "setRunAttribute" => Some(MenuRequest::SetRunAttribute {
+            key: send.pointer("/params/key")?.as_str()?.to_owned(),
+            value: send
+                .pointer("/params/value")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        }),
         _ => None,
     }
 }
@@ -107,11 +115,25 @@ impl Run {
     }
 }
 
-fn connected(platform: Option<&str>) -> ClientEvent {
+fn connected(platform: Option<&str>, protocol_minor: Option<u32>) -> ClientEvent {
     ClientEvent::Connected {
         game_id: GAME.into(),
         platform: platform.map(str::to_owned),
+        protocol_minor,
     }
+}
+
+/// `protocolMinor` of the fixture's hello answer (IPC 1.3), if it says one.
+fn fixture_minor(name: &str) -> Option<u32> {
+    let minor = steps(&named(name)).into_iter().find_map(|(kind, value)| {
+        let hello = kind == "expect" && value["id"] == 0;
+        hello.then(|| {
+            value
+                .pointer("/result/protocolMinor")
+                .and_then(Value::as_u64)
+        })
+    });
+    minor.flatten().and_then(|minor| u32::try_from(minor).ok())
 }
 
 fn answered(answer: MenuAnswer) -> ClientEvent {
@@ -126,7 +148,7 @@ async fn hello_with_and_without_a_platform() {
     ] {
         let mut run = fresh();
         let (events, _server) = run.events_of(name, 1).await;
-        assert_eq!(events, [connected(platform)], "{name}");
+        assert_eq!(events, [connected(platform, fixture_minor(name))], "{name}");
     }
 }
 
@@ -146,7 +168,7 @@ async fn notifications_become_events() {
     assert_eq!(
         events,
         [
-            connected(Some("steam")),
+            connected(Some("steam"), fixture_minor("notify-achievement-unlocked")),
             ClientEvent::AchievementUnlocked(unlock)
         ]
     );
@@ -170,6 +192,7 @@ async fn session_info_is_answered_in_full() {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Half-Life".into()),
+        attributes: None,
     };
     assert_eq!(events[1], answered(MenuAnswer::SessionInfo(info)));
 }
@@ -245,7 +268,10 @@ async fn too_many_connections_is_tried_again() {
     let (events, server) = run.play("hello-too-many-connections").await;
     assert!(events.is_empty() && server.is_none());
     let (events, _server) = run.events_of("hello-ok", 1).await;
-    assert_eq!(events, [connected(Some("steam"))]);
+    assert_eq!(
+        events,
+        [connected(Some("steam"), fixture_minor("hello-ok"))]
+    );
 }
 
 #[tokio::test(start_paused = true)]

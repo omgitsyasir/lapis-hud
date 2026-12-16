@@ -86,8 +86,12 @@ impl MenuRefresh {
             MenuAnswer::SessionInfo(_) => MenuRequestKind::SessionInfo,
             MenuAnswer::AchievementSummary(_) => MenuRequestKind::AchievementSummary,
             MenuAnswer::SnapshotScheduled => MenuRequestKind::TakeSnapshot,
+            MenuAnswer::RunAttributes(_) => MenuRequestKind::SetRunAttribute,
             MenuAnswer::Failed { kind, failure } => {
-                if *failure == QueryFailure::Unsupported {
+                // Only the IPC 1.1 queries came together; setRunAttribute is IPC 1.3's.
+                if *failure == QueryFailure::Unsupported
+                    && *kind != MenuRequestKind::SetRunAttribute
+                {
                     self.session.unsupported = true;
                     self.summary.unsupported = true;
                 }
@@ -97,7 +101,7 @@ impl MenuRefresh {
         match kind {
             MenuRequestKind::SessionInfo => self.session.in_flight = false,
             MenuRequestKind::AchievementSummary => self.summary.in_flight = false,
-            MenuRequestKind::TakeSnapshot => {}
+            MenuRequestKind::TakeSnapshot | MenuRequestKind::SetRunAttribute => {}
         }
     }
 

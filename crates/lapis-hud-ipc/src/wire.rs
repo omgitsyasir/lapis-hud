@@ -7,6 +7,8 @@ use lapis_ipc_types::{
 };
 use serde_json::{Map, Value};
 
+use crate::attributes::RunAttributes;
+use crate::attributes_wire;
 use crate::config::Token;
 use crate::query::MenuRequest;
 use crate::sync::{self, SyncDataset, SyncUpdate};
@@ -22,6 +24,8 @@ pub(crate) enum ServerNotification {
     Resumed,
     SyncStateChanged(SyncUpdate),
     ConflictDetected(SyncDataset),
+    /// IPC 1.3: every attribute of the run.
+    RunAttributesChanged(RunAttributes),
 }
 
 /// One line from the engine.
@@ -31,6 +35,8 @@ pub(crate) enum Incoming {
         protocol_version: u32,
         game_id: String,
         platform: Option<String>,
+        /// `protocolMinor`, since IPC 1.3; `None` from older engines.
+        protocol_minor: Option<u32>,
     },
     HelloError {
         code: Option<String>,
@@ -59,10 +65,10 @@ pub(crate) fn encode_hello(token: &Token) -> Vec<u8> {
     line(serde_json::to_value(hello))
 }
 
-/// A query as a line, with its newline. `params` is always there, `{}` when empty. A label
-/// over the bounds is refused here, before anything is sent.
-pub(crate) fn encode_query(id: u64, request: &MenuRequest) -> Result<Vec<u8>, Invalid> {
-    let id = Some(Value::from(id));
+/// A query as a line, with its newline. `params` is always there, `{}` when empty. A label,
+/// or an attribute key or value, over the bounds is refused here, before anything is sent.
+pub(crate) fn encode_query(number: u64, request: &MenuRequest) -> Result<Vec<u8>, Invalid> {
+    let id = Some(Value::from(number));
     let empty = |method: Method| {
         let request = Request::new(id.clone(), method.as_str(), Some(EmptyParams {}));
         line(serde_json::to_value(request))
@@ -70,6 +76,10 @@ pub(crate) fn encode_query(id: u64, request: &MenuRequest) -> Result<Vec<u8>, In
     Ok(match request {
         MenuRequest::SessionInfo => empty(Method::SessionInfo),
         MenuRequest::AchievementSummary => empty(Method::AchievementSummary),
+        MenuRequest::SetRunAttribute { key, value } => {
+            let id = Value::from(number);
+            line(Ok(attributes_wire::encode_set(id, key, value.as_deref())?))
+        }
         MenuRequest::TakeSnapshot { label } => {
             let mut params = TakeSnapshotParams {
                 label: label.clone(),
@@ -137,11 +147,13 @@ fn hello(response: Response<Value>, error: Option<ErrorObject>) -> Incoming {
         return hello_error(&error);
     }
     let result = response.result.unwrap_or(Value::Null);
+    let protocol_minor = attributes_wire::protocol_minor(&result);
     match serde_json::from_value::<HelloResult>(result) {
         Ok(result) => Incoming::HelloOk {
             protocol_version: result.protocol_version,
             game_id: result.game_id,
             platform: crate::unlock::filled(result.platform),
+            protocol_minor,
         },
         Err(_) => Incoming::Ignored,
     }
@@ -162,10 +174,16 @@ fn error_object(error: &Value) -> ErrorObject {
 
 fn notification(message: &Map<String, Value>) -> Incoming {
     let method = message.get("method").and_then(Value::as_str);
+    let params = || message.get("params").cloned().unwrap_or(Value::Null);
+    if method == Some(attributes_wire::RUN_ATTRIBUTES_CHANGED) {
+        return match attributes_wire::notice(params()) {
+            Some(map) => Incoming::Notification(ServerNotification::RunAttributesChanged(map)),
+            None => Incoming::Ignored,
+        };
+    }
     let Some(method) = method.and_then(NotificationMethod::from_name) else {
         return Incoming::Ignored;
     };
-    let params = || message.get("params").cloned().unwrap_or(Value::Null);
     let told = match method {
         NotificationMethod::AchievementUnlocked => {
             let notice = serde_json::from_value::<AchievementUnlockedNotice>(params()).ok();
@@ -196,6 +214,7 @@ impl From<ServerNotification> for crate::ClientEvent {
             ServerNotification::Resumed => Self::Resumed,
             ServerNotification::SyncStateChanged(update) => Self::SyncStateChanged(update),
             ServerNotification::ConflictDetected(dataset) => Self::ConflictDetected { dataset },
+            ServerNotification::RunAttributesChanged(map) => Self::RunAttributesChanged(map),
         }
     }
 }

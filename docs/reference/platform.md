@@ -17,7 +17,8 @@ focus or input, save while the user has the quick menu open:
   an empty SHAPE input region (clicks pass through) and the notification window type. No grabs
   but the passive one of the quick-menu hotkey. See [`X11Presenter`](presenters.md#x11presenter).
 - **The quick menu (the only exception):** it opens only when the user presses its hotkey.
-  Input is captured only while it is open. Esc, the hotkey again, switching to another window
+  Input is captured only while it is open, and its keys (Esc, Enter, Space, Up, Down) count
+  only then. Esc, the hotkey again, switching to another window
   (Windows), a lost connection, the end of the run or a menu that can't be drawn close it. On
   Windows the window that was in front when it opened is brought back only if the menu is
   still in front; on X11 the input focus never moves, so keys go back to whichever window has
