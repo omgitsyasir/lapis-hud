@@ -157,4 +157,6 @@ async fn the_state_on_arrival_comes_right_after_connected() {
         code: None,
     });
     assert_eq!(events.recv().await, Some(offline));
+    // IPC 1.3: the client's own sessionInfo comes right after hello, left unanswered here.
+    server.read_boundary().await;
 }

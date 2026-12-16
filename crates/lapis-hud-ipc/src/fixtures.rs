@@ -7,7 +7,7 @@ use std::process::Command;
 use serde_json::Value;
 
 /// Fewer means the wrong folder, or a broken checkout.
-const AT_LEAST: usize = 43;
+const AT_LEAST: usize = 44;
 
 /// `protocol/v1/fixtures/ipc` beside the `lapis-ipc-types` that Cargo.lock names.
 fn folder() -> PathBuf {
@@ -75,7 +75,8 @@ pub(crate) fn named(name: &str) -> Value {
     found.unwrap_or_else(|| panic!("no fixture {name}")).1
 }
 
-/// A fixture's steps: `("send" | "expect" | "expectClosed", value)`.
+/// A fixture's steps: `("send" | "expect" | "expectClosed", value)`. An `expect` step may
+/// also carry `"arrival": true` (IPC 1.3), read by [`arrivals`].
 pub(crate) fn steps(fixture: &Value) -> Vec<(&'static str, Value)> {
     let exchange = fixture["exchange"].as_array().expect("an exchange");
     exchange
@@ -87,6 +88,28 @@ pub(crate) fn steps(fixture: &Value) -> Vec<(&'static str, Value)> {
                 }
             }
             panic!("a step of no known kind: {step}");
+        })
+        .collect()
+}
+
+/// Per step of [`steps`], its `arrival` member: a notification the engine sends right after
+/// the `hello` answer (IPC 1.3). Absent is false; it must be a bool, on an `expect` step.
+pub(crate) fn arrivals(fixture: &Value) -> Vec<bool> {
+    let exchange = fixture["exchange"].as_array().expect("an exchange");
+    exchange
+        .iter()
+        .map(|step| {
+            let Some(arrival) = step.get("arrival") else {
+                return false;
+            };
+            let arrival = arrival
+                .as_bool()
+                .unwrap_or_else(|| panic!("an arrival that is not a bool: {step}"));
+            assert!(
+                step.get("expect").is_some(),
+                "an arrival on a step that is not an expect: {step}"
+            );
+            arrival
         })
         .collect()
 }

@@ -123,6 +123,18 @@ impl Server {
         serde_json::from_str(&line).unwrap()
     }
 
+    /// Reads the client's own `sessionInfo` after hello (IPC 1.3): always id 1.
+    pub(crate) async fn read_boundary(&mut self) {
+        let wanted = json!({"jsonrpc": "2.0", "id": 1, "method": "sessionInfo", "params": {}});
+        assert_eq!(self.read_line().await, wanted);
+    }
+
+    /// Reads the boundary and answers it with [`boundary_info`].
+    pub(crate) async fn answer_boundary(&mut self) {
+        self.read_boundary().await;
+        self.answer(1, boundary_info()).await;
+    }
+
     /// Answers query `id` with `result`.
     pub(crate) async fn answer(&mut self, id: u64, result: Value) {
         let line = json!({"jsonrpc": "2.0", "id": id, "result": result});
@@ -166,6 +178,12 @@ pub(crate) fn hello_ok_minor(version: u64, minor: u64) -> String {
     let result = json!({"protocolVersion": version, "protocolMinor": minor,
         "gameId": "game-1", "platform": "steam"});
     json!({"jsonrpc": "2.0", "id": 0, "result": result}).to_string()
+}
+
+/// The result [`Server::answer_boundary`] answers with.
+pub(crate) fn boundary_info() -> Value {
+    json!({"startedAt": "2026-01-02T03:04:05Z", "playtimeSeconds": 60,
+        "totalPlaytimeSeconds": 600, "attributes": {}})
 }
 
 pub(crate) fn hello_refused(code: &str) -> String {

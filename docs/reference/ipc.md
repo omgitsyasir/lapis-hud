@@ -9,8 +9,8 @@ wire format lives once in `lapis-core` and is linked, not copied:
 [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
 [methods added in IPC 1.1](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#methods-added-in-ipc-11),
 [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
-[run attributes added in IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#run-attributes-added-in-ipc-13),
-[sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#sync-state-on-arrival),
+[run attributes added in IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#run-attributes-added-in-ipc-13),
+[sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#sync-state-on-arrival),
 [limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#limits),
 [reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)).
 This page says what the HUD itself sends, reads and does. The names are the tables in
@@ -33,7 +33,8 @@ retry rules are in `reconnect.rs`.
 | :--- | :--- | :--- |
 | Connect | To `LAPIS_IPC_ENDPOINT`, within `hello_timeout` (5 s) | |
 | Handshake | `hello` (`id` 0) is the first line; its answer must come within 5 s | `Connected { game_id, platform, protocol_minor }` |
-| Queries | Asked through `ClientHandle::queries()`; `id`s 1, 2, 3... per connection; each answer within `request_timeout` (3 s) | `MenuAnswer(..)` |
+| Arrival end (IPC 1.3, since 0.5.0) | At `protocolMinor` 3 or more the client sends `sessionInfo` (`id` 1) right after the `hello` answer, before any query; its result ends the arrival notices | `ArrivalEnded`, then `MenuAnswer(SessionInfo(..))` |
+| Queries | Asked through `ClientHandle::queries()`; `id`s 1, 2, 3... per connection (from 2 after the arrival end's `sessionInfo`); each answer within `request_timeout` (3 s) | `MenuAnswer(..)` |
 | Before the first accepted connection | Retried with backoff (250 ms doubling to 10 s) for up to `give_up_after` (30 s); 3 refusals (`max_rejections`) end it | `Stopped(Unreachable)` / `Stopped(Rejected)` |
 | A connection ends | Retried for `reconnect_window` (1.5 s): at once if it lasted `stable_after` (5 s) or more, else after a flap backoff of 100 ms doubling to 10 s; failed attempts in the window are spaced 100 ms doubling to 400 ms; 2 refusals (`rejections_after_loss`) mean the run is over | `Disconnected`, then `Connected` again, `Stopped(RunOver)` or `Stopped(Unreachable)` |
 | The engine speaks another version | No retry | `Stopped(UnsupportedProtocol)` |
@@ -66,6 +67,19 @@ retry rules are in `reconnect.rs`.
   most 8 queries (`QUERY_CAPACITY` in `queries.rs`) wait for the client; past that, and once
   the client has stopped, `IpcQueries::request` returns false.
 - A write that fails or takes over `hello_timeout` ends the connection like a read error.
+- Where arrival ends (IPC 1.3, since 0.5.0; `crates/lapis-hud-ipc/src/arrival.rs`): the engine
+  tells a connection the state of every unsettled dataset right after the `hello` answer, and
+  the answer to the connection's next request marks the end of those notices. So at
+  `protocolMinor` 3 or more the client sends one `sessionInfo` of its own (`id` 1) right after
+  `hello`, before any query, once per connection; below 3 it sends nothing new. The first
+  answer with a result on the connection, normally that one, gives `ArrivalEnded` right before
+  its `MenuAnswer`. The `sessionInfo` takes one of the 5 of `HUD_BURST`. It is never sent again:
+  after an error, a timeout or a lost connection the next result on the connection ends the
+  arrival instead. Its failures answer nobody (no `MenuAnswer`), unless the menu asked a
+  `sessionInfo` while it waited: that one was merged into it and gets its answer, failure
+  included. Should the HUD's own limits ever hold it back, it is sent as soon as they allow.
+  Its result fills the quick menu's session values and the private switch before the menu
+  first opens. Spec: [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#sync-state-on-arrival) ("Where arrival ends").
 - A `Stopped(_)` makes the HUD exit at once, without waiting for toasts on screen, with one
   exception (since 0.4.0): when the connection was lost first and the reason is `RunOver` or
   `Unreachable`, the sync toasts ([`syncStateChanged`](#syncstatechanged),
@@ -75,7 +89,8 @@ retry rules are in `reconnect.rs`.
   [platform.md](platform.md#exiting-in-time)). Achievement toasts are dropped at once. A signal
   or the end of the desktop session still ends it at once (`crates/lapis-hud-app/src/app.rs`).
   Exit codes are in [errors.md](errors.md#exit-codes).
-- The HUD sends `hello` and, for the quick menu, `sessionInfo`, `achievementSummary`,
+- The HUD sends `hello`, (since 0.5.0, IPC 1.3) one `sessionInfo` right after it to end the
+  arrival notices and, for the quick menu, `sessionInfo`, `achievementSummary`,
   `takeSnapshot` and (since 0.5.0, IPC 1.3) `setRunAttribute`. `userIdentity`, `achievementUnlocked` (the request), `richPresence`,
   `saveFlush`, `suspendRequest` and `statsUpdated` are never used.
 
@@ -122,7 +137,7 @@ retry rules are in `reconnect.rs`.
 - **Notes:** `encode_hello` in `crates/lapis-hud-ipc/src/wire.rs`; the handshake is
   `session.rs`. The token is never logged, and `IpcConfig`'s `Debug` hides it. Spec:
   [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake);
-  `protocolMinor`: [handshake at IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#handshake).
+  `protocolMinor`: [handshake at IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#handshake).
 
 ### `sessionInfo`
 
@@ -154,7 +169,11 @@ retry rules are in `reconnect.rs`.
   ```
 
 - **Notes:** Asked when the quick menu opens and every 10 s while it stays open, never while
-  it is closed ([quick-menu.md](quick-menu.md#when-it-asks)). `encode_query` in
+  it is closed ([quick-menu.md](quick-menu.md#when-it-asks)). Also sent by the client itself,
+  once per connection at `protocolMinor` 3 or more (since 0.5.0), as `id` 1 right after
+  `hello`: its answer ends the arrival notices (`ArrivalEnded`, see
+  [Connection lifecycle](#connection-lifecycle)) and, as a `MenuAnswer`, fills the menu's
+  session values and the private switch, open or not; its failures are silent. `encode_query` in
   `crates/lapis-hud-ipc/src/wire.rs`; answers are matched in `rpc.rs`. Spec:
   [sessionInfo](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#sessioninfo).
 
@@ -248,7 +267,7 @@ retry rules are in `reconnect.rs`.
   and is held besides to the engine's own 10 a second per connection on top of the run budget
   (`ATTRIBUTE_REQUESTS_PER_SECOND`: `SET_GAP`, 100 ms, between sets). `encode_query` in
   `crates/lapis-hud-ipc/src/wire.rs`; the answer is read in `rpc.rs`; the switch is
-  `private_switch.rs`. Spec: [setRunAttribute](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#setrunattribute).
+  `private_switch.rs`. Spec: [setRunAttribute](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#setrunattribute).
 
 ## Consumed
 
@@ -339,7 +358,11 @@ retry rules are in `reconnect.rs`.
   engine tells the state right after the `hello` answer when it is `syncing`, `error` or
   `offline` (never `synced`), which sets the Saves row at connect; an offline launch or a sync
   under way stays quiet, a failure toasts, and a state told again after a reconnect never
-  toasts twice. A `synced` with nothing seen is the end of a pass whose start was missed. The toast says `Saves synced` (`to <remote>`), `Save sync failed` (`<remote>:
+  toasts twice. A `synced` with nothing seen is the end of a pass whose start was missed.
+  Arrival notices come in dataset order (wire name ascending, bytewise). At `protocolMinor` 3
+  or more, a saves state not told since `hello` is settled (cleared, the Saves row hides) at
+  `ArrivalEnded`; settling never toasts. Afterwards nothing is known: a `synced` or an `error`
+  toasts, an `offline` stays quiet. The toast says `Saves synced` (`to <remote>`), `Save sync failed` (`<remote>:
   <code>`) or `Saves not synced` (`<remote> is offline`), with a status disc for an icon.
 - **Example:**
 
@@ -355,7 +378,7 @@ retry rules are in `reconnect.rs`.
   `crates/lapis-hud-ipc/src/sync.rs`; the toast policy is `toasts_saves`; the words are
   `crates/lapis-hud-app/src/sync_text.rs`. Spec:
   [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
-  [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#sync-state-on-arrival).
+  [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#sync-state-on-arrival).
 
 ### `conflictDetected`
 
@@ -402,4 +425,4 @@ retry rules are in `reconnect.rs`.
   host's included, so it comes with the HUD's own `setRunAttribute` too, before or after its
   answer. One that arrives before the answer to `hello` is kept like any early notice. Values
   are never logged, and `RunAttributes`'s `Debug` shows the keys only. `notification()` in
-  `crates/lapis-hud-ipc/src/wire.rs`. Spec: [runAttributesChanged](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#runattributeschanged).
+  `crates/lapis-hud-ipc/src/wire.rs`. Spec: [runAttributesChanged](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#runattributeschanged).

@@ -118,6 +118,10 @@ pub(crate) fn conflict_from_notice(params: Value) -> Option<SyncDataset> {
     SyncDataset::from_wire(&notice.dataset)
 }
 
+/// From this `protocolMinor` on (IPC 1.3), the answer to a request after `hello` ends the
+/// arrival notices, and a dataset not told by then is settled: not syncing, no error.
+pub(crate) const MIN_MINOR_ARRIVAL_END: u32 = 3;
+
 /// Whether the saves' state `next` is worth a toast after `previous`, the last one seen
 /// this run. `syncing` never is (every sync starts with it), nor is a state just like the
 /// last one; a finished sync, a failure (or a new failure code) and going offline are.
@@ -127,6 +131,9 @@ pub(crate) fn conflict_from_notice(params: Value) -> Option<SyncDataset> {
 /// missed; only a failure or a finished sync is news then, so a launch offline stays quiet.
 /// [`HudState`](crate::HudState) keeps the last state across reconnects, so a state told
 /// again on arrival never toasts twice.
+/// A connection that ends its arrival without telling the saves' state (IPC 1.3,
+/// [`ClientEvent::ArrivalEnded`](crate::ClientEvent::ArrivalEnded)) settles it: nothing is
+/// known again, as before the first notice.
 pub fn toasts_saves(previous: Option<&SavesSync>, next: &SavesSync) -> bool {
     match previous {
         None => matches!(next.state, SyncState::Error | SyncState::Synced),

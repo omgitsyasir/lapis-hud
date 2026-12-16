@@ -37,6 +37,12 @@ pub enum ClientEvent {
     ConflictDetected {
         dataset: SyncDataset,
     },
+    /// The engine's sync notices on arrival are over (IPC 1.3, `protocolMinor` 3 or later):
+    /// the first answer with a result on this connection came in, normally that of the
+    /// `sessionInfo` the client sends right after `hello`. At most once per connection,
+    /// between [`ClientEvent::Connected`] and [`ClientEvent::Disconnected`], and right
+    /// before that answer's [`ClientEvent::MenuAnswer`] (if any). Only at minor 3 or later.
+    ArrivalEnded,
     /// Every attribute of the run (IPC 1.3), the full map. Arrives on any change, including
     /// the HUD's own and the host's.
     RunAttributesChanged(RunAttributes),
@@ -243,3 +249,7 @@ mod query_tests;
 #[cfg(test)]
 #[path = "client_attribute_tests.rs"]
 mod attribute_tests;
+
+#[cfg(test)]
+#[path = "client_arrival_tests.rs"]
+mod arrival_tests;

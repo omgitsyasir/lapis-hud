@@ -105,6 +105,7 @@ impl Notes {
             | ClientEvent::AchievementUnlocked(_)
             | ClientEvent::SyncStateChanged(_)
             | ClientEvent::ConflictDetected { .. }
+            | ClientEvent::ArrivalEnded
             | ClientEvent::Suspended
             | ClientEvent::Resumed => {}
         }

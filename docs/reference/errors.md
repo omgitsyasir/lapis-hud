@@ -164,7 +164,7 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
 
 - **Notes:** `ERROR_INVALID_ATTRIBUTE` in `surface.rs` is `RUN_INVALID_ATTRIBUTE` of
   `lapis-ipc-types`; `data.paths` is read by its `ErrorData` and ignored.
-  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`). Spec: [errors](https://github.com/omgitsyasir/lapis-core/blob/c778ca9097a85b2817578a26a18c829c4971c279/protocol/v1/lapis-ipc.md#errors).
+  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`). Spec: [errors](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#errors).
 
 ### `-32601`
 

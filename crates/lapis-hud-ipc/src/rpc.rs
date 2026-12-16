@@ -4,6 +4,11 @@
 //! [`HUD_BURST`] then one a second, one query of each kind at a time, and none at all for a
 //! while after the engine says `ipc.rateLimited`. A `setRunAttribute` also keeps to the
 //! engine's own cap for it ([`SET_GAP`] between sends) on top of all that.
+//!
+//! From IPC 1.3 the client itself asks one `sessionInfo` right after `hello`, the boundary
+//! of the arrival notices (`arrival.rs`). It is a quiet query ([`Calls::admit_quiet`]): it
+//! takes a token like any other, but its failures answer nobody, unless a menu query of its
+//! kind joined it meanwhile.
 
 use std::time::Duration;
 
@@ -46,6 +51,8 @@ struct Waiting {
     id: u64,
     kind: MenuRequestKind,
     deadline: Instant,
+    /// Asked by the client itself: a failure answers nobody.
+    quiet: bool,
 }
 
 /// The queries of one connection.
@@ -77,7 +84,19 @@ impl Calls {
     }
 
     pub(crate) fn admit(&mut self, kind: MenuRequestKind, now: Instant) -> Admit {
-        if self.waiting.iter().any(|waiting| waiting.kind == kind) {
+        self.admit_as(kind, now, false)
+    }
+
+    /// As [`admit`](Self::admit), for a query the client asks by itself: should it fail,
+    /// nobody is answered, unless a query of its kind was admitted (merged) meanwhile.
+    pub(crate) fn admit_quiet(&mut self, kind: MenuRequestKind, now: Instant) -> Admit {
+        self.admit_as(kind, now, true)
+    }
+
+    fn admit_as(&mut self, kind: MenuRequestKind, now: Instant, quiet: bool) -> Admit {
+        if let Some(waiting) = self.waiting.iter_mut().find(|waiting| waiting.kind == kind) {
+            // Someone now waits on that one's answer.
+            waiting.quiet &= quiet;
             return Admit::Drop;
         }
         self.refill(now);
@@ -98,8 +117,33 @@ impl Calls {
         let id = self.next_id;
         self.next_id += 1;
         let deadline = now + self.timeout;
-        self.waiting.push(Waiting { id, kind, deadline });
+        self.waiting.push(Waiting {
+            id,
+            kind,
+            deadline,
+            quiet,
+        });
         Admit::Send(id)
+    }
+
+    /// When a query may next be admitted: the cooldown's end, else the next token, else the
+    /// first deadline when too many wait, else `now`.
+    pub(crate) fn free_at(&self, now: Instant) -> Instant {
+        if let Some(until) = self.cooldown_until.filter(|until| now < *until) {
+            return until;
+        }
+        if self.tokens == 0 {
+            return (self.refilled_at + REFILL).max(now);
+        }
+        if self.waiting.len() >= MAX_IN_FLIGHT {
+            return self.next_deadline().unwrap_or(now).max(now);
+        }
+        now
+    }
+
+    /// Whether query `id` waits for its answer.
+    pub(crate) fn waits(&self, id: u64) -> bool {
+        self.waiting.iter().any(|waiting| waiting.id == id)
     }
 
     fn refill(&mut self, now: Instant) {
@@ -119,10 +163,12 @@ impl Calls {
     /// Gives up a query that was admitted but could not be sent.
     pub(crate) fn cancel(&mut self, id: u64, failure: QueryFailure) -> Option<MenuAnswer> {
         let at = self.waiting.iter().position(|waiting| waiting.id == id)?;
-        Some(failed(self.waiting.remove(at).kind, failure))
+        let waiting = self.waiting.remove(at);
+        heard(waiting.quiet, failed(waiting.kind, failure))
     }
 
-    /// The answer to query `id`, or `None` for an `id` nothing waits for.
+    /// The answer to query `id`, or `None` for an `id` nothing waits for and for a quiet
+    /// query's failure.
     pub(crate) fn resolve(
         &mut self,
         id: u64,
@@ -130,8 +176,8 @@ impl Calls {
         now: Instant,
     ) -> Option<MenuAnswer> {
         let at = self.waiting.iter().position(|waiting| waiting.id == id)?;
-        let kind = self.waiting.remove(at).kind;
-        Some(match body {
+        let Waiting { kind, quiet, .. } = self.waiting.remove(at);
+        let answer = match body {
             Ok(result) => {
                 self.cooldown = Duration::ZERO;
                 self.cooldown_until = None;
@@ -148,7 +194,8 @@ impl Calls {
                 }
                 failed(kind, failure)
             }
-        })
+        };
+        heard(quiet, answer)
     }
 
     /// When the first waiting query times out.
@@ -161,7 +208,7 @@ impl Calls {
         let mut answers = Vec::new();
         self.waiting.retain(|waiting| {
             let over = waiting.deadline <= now;
-            if over {
+            if over && !waiting.quiet {
                 answers.push(failed(waiting.kind, QueryFailure::TimedOut));
             }
             !over
@@ -173,9 +220,16 @@ impl Calls {
     pub(crate) fn lost(&mut self) -> Vec<MenuAnswer> {
         let waiting = self.waiting.drain(..);
         waiting
+            .filter(|waiting| !waiting.quiet)
             .map(|waiting| failed(waiting.kind, QueryFailure::Lost))
             .collect()
     }
+}
+
+/// `answer`, unless it is a quiet query's failure.
+fn heard(quiet: bool, answer: MenuAnswer) -> Option<MenuAnswer> {
+    let failure = matches!(answer, MenuAnswer::Failed { .. });
+    (!(quiet && failure)).then_some(answer)
 }
 
 pub(crate) fn failed(kind: MenuRequestKind, failure: QueryFailure) -> MenuAnswer {

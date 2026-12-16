@@ -10,7 +10,7 @@ fn attributes(pairs: &[(&str, &str)]) -> RunAttributes {
 #[tokio::test(start_paused = true)]
 async fn set_run_attribute_plays_against_the_real_client() {
     let mut run = fresh();
-    let (events, _server) = run.events_of("set-run-attribute", 6).await;
+    let (events, _server) = run.events_of("set-run-attribute", 8).await;
     let private = attributes(&[("private", "true")]);
     let info = SessionInfo {
         started_at: "2026-01-02T03:04:05Z".into(),
@@ -23,6 +23,8 @@ async fn set_run_attribute_plays_against_the_real_client() {
         events,
         [
             connected(Some("steam"), Some(3)),
+            ClientEvent::ArrivalEnded,
+            boundary_events()[1].clone(),
             answered(MenuAnswer::RunAttributes(private.clone())),
             ClientEvent::RunAttributesChanged(private),
             answered(MenuAnswer::SessionInfo(info)),
@@ -55,7 +57,8 @@ async fn the_engines_invalid_attribute_refusal_reaches_the_menu() {
         let found = steps
             .iter()
             .find(|(kind, value)| *kind == "expect" && value["id"] == id);
-        found.unwrap().1.to_string()
+        // One later on the wire: the boundary took id 1.
+        shifted(&found.unwrap().1, 1).to_string()
     };
     let (_, own) = steps
         .iter()
@@ -67,13 +70,16 @@ async fn the_engines_invalid_attribute_refusal_reaches_the_menu() {
     server.read_hello().await;
     server.send(&expect(0)).await;
     assert_eq!(run.next().await, connected(Some("steam"), Some(3)));
+    server.read_boundary().await;
+    server.answer(1, boundary_result()).await;
+    assert_eq!([run.next().await, run.next().await], boundary_events());
 
     let set = |key: &str, value: &str| MenuRequest::SetRunAttribute {
         key: key.into(),
         value: Some(value.into()),
     };
     assert!(run.queries.request(set("private", "true")));
-    assert_eq!(server.read_line().await["id"], 1);
+    assert_eq!(server.read_line().await["id"], 2);
     server.send(&expect(1)).await;
     let refused = QueryFailure::Refused {
         code: "run.invalidAttribute".into(),

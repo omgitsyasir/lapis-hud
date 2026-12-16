@@ -216,7 +216,8 @@ pub struct QuickMenu {
     pub in_progress: Fetched<Vec<InProgress>>,
     pub snapshot: SnapshotState,
     /// How the sync of the game's saves stands, as last told this run; `None` until a
-    /// `syncStateChanged` about the saves arrives. Kept through reconnects.
+    /// `syncStateChanged` about the saves arrives. Kept through reconnects; cleared again
+    /// when a connection of IPC 1.3+ ends its arrival without telling it (settled).
     pub saves_sync: Option<SavesSync>,
     /// The switch for the run attribute `private`; `None` hides it (no engine of IPC 1.3 or
     /// later on the current connection).

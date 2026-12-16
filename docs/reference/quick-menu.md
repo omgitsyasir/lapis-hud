@@ -45,7 +45,7 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 | In progress | `inProgress` from `achievementSummary`; `Nothing in progress` when empty |
 | Play privately (this session) | The run attribute `private`, from `attributes` in `sessionInfo`, [`runAttributesChanged`](ipc.md#runattributeschanged) or the answer to [`setRunAttribute`](ipc.md#setrunattribute); only `"true"` is on. Shown only from IPC 1.3 (see [the private switch](#the-private-switch)) |
 | Take snapshot | [`takeSnapshot`](ipc.md#takesnapshot), on Enter (see below) |
-| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, in the Session section under Total playtime: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one on a change; since IPC 1.3 it also tells the current state right after the connection when it is syncing, error or offline, so the row can show from the start), and kept through reconnects. The value is cleaned and shortened with an ellipsis to fit beside its label |
+| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, in the Session section under Total playtime: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one on a change; since IPC 1.3 it also tells the current state right after the connection when it is syncing, error or offline, so the row can show from the start), and kept through reconnects. Since IPC 1.3 (0.5.0) it is cleared, and the row hidden, right after connecting when the engine's answer to the HUD's own `sessionInfo` after `hello` arrives with no saves notice before it: the state is settled ([where arrival ends](ipc.md#connection-lifecycle)). The value is cleaned and shortened with an ellipsis to fit beside its label |
 
 An engine-fed value is drawn as `…` while it is being asked for for the first time on this
 connection, and as `Unavailable` when it can't be had: no engine (`--demo`), an engine before
@@ -101,7 +101,11 @@ waiting when the connection ends shows `No answer from Lapis`.
 - While the menu stays open, each is asked again every 10 s (`REFRESH_EVERY`). Frames come at
   least every 100 ms while it is open, and each frame checks.
 - Nothing is asked while the menu is closed, and never a second one of a kind while the first
-  waits for its answer, unless that has taken over 5 s (`STUCK_AFTER`).
+  waits for its answer, unless that has taken over 5 s (`STUCK_AFTER`). From IPC 1.3 the client
+  itself asks `sessionInfo` once right after each connection (to end the arrival notices, see
+  [ipc.md](ipc.md#connection-lifecycle)); its answer fills the session values and the private
+  switch, so they may already be known when the menu first opens. A menu opened while it
+  waits gets its answer instead of asking again.
 - `takeSnapshot` only on a new press of Enter or Space with the button focused (not key
   auto-repeat), never two at once.
 - `setRunAttribute` (`{"key":"private","value":"true"}` when off, `"value":null` when on) only

@@ -34,14 +34,22 @@ fn limited() -> QueryFailure {
     }
 }
 
-/// A client connected to an engine of IPC 1.3.
+/// A client connected to an engine of IPC 1.3, its arrival over: the boundary `sessionInfo`
+/// took id 1, so the menu's queries start at 2.
 async fn connected_client() -> (Engine, ClientHandle, mpsc::Receiver<ClientEvent>, Server) {
     let (mut engine, handle, mut events) = start(UP, ClientOptions::default());
-    let server = engine.welcome_minor(3).await;
+    let mut server = engine.welcome_minor(3).await;
     let ClientEvent::Connected { protocol_minor, .. } = events.recv().await.unwrap() else {
         panic!("not connected");
     };
     assert_eq!(protocol_minor, Some(3));
+    server.answer_boundary().await;
+    assert_eq!(events.recv().await, Some(ClientEvent::ArrivalEnded));
+    let answer = events.recv().await;
+    assert!(matches!(
+        answer,
+        Some(ClientEvent::MenuAnswer(MenuAnswer::SessionInfo(_)))
+    ));
     (engine, handle, events, server)
 }
 
@@ -59,11 +67,11 @@ async fn a_set_writes_its_value_and_reads_back_every_attribute() {
     let mut queries = handle.queries();
     assert!(queries.request(set(Some("true"))));
     let line = server.read_line().await;
-    let wanted = json!({"jsonrpc": "2.0", "id": 1, "method": "setRunAttribute",
+    let wanted = json!({"jsonrpc": "2.0", "id": 2, "method": "setRunAttribute",
         "params": {"key": "private", "value": "true"}});
     assert_eq!(line, wanted);
     server
-        .answer(1, json!({"attributes": {"private": "true"}}))
+        .answer(2, json!({"attributes": {"private": "true"}}))
         .await;
     let answer = ClientEvent::MenuAnswer(MenuAnswer::RunAttributes(private()));
     assert_eq!(events.recv().await, Some(answer));
@@ -83,7 +91,7 @@ async fn an_invalid_attribute_is_refused_with_its_code() {
     server.read_line().await;
     let error = json!({"code": -32000, "message": "no",
         "data": {"code": "run.invalidAttribute", "paths": ["/key"]}});
-    let line = json!({"jsonrpc": "2.0", "id": 1, "error": error});
+    let line = json!({"jsonrpc": "2.0", "id": 2, "error": error});
     server.send(&line.to_string()).await;
     let refused = QueryFailure::Refused {
         code: "run.invalidAttribute".into(),
@@ -97,7 +105,7 @@ async fn rate_limited_on_a_set_holds_back_every_query_unwritten() {
     let mut queries = handle.queries();
     assert!(queries.request(set(Some("true"))));
     server.read_line().await;
-    server.refuse(1, -32000, Some("ipc.rateLimited")).await;
+    server.refuse(2, -32000, Some("ipc.rateLimited")).await;
     assert_eq!(events.recv().await, failed(SET, limited()));
 
     assert!(queries.request(set(Some("true"))));
@@ -105,13 +113,13 @@ async fn rate_limited_on_a_set_holds_back_every_query_unwritten() {
     assert!(queries.request(MenuRequest::SessionInfo));
     let info = MenuRequestKind::SessionInfo;
     assert_eq!(events.recv().await, failed(info, limited()));
-    // After the pause the next line is id 2: nothing was written meanwhile.
+    // After the pause the next line is id 3: nothing was written meanwhile.
     tokio::time::sleep(COOLDOWN_FIRST).await;
     assert!(queries.request(MenuRequest::AchievementSummary));
     let line = server.read_line().await;
     assert_eq!(
         (&line["id"], &line["method"]),
-        (&json!(2), &json!("achievementSummary"))
+        (&json!(3), &json!("achievementSummary"))
     );
 }
 
@@ -136,7 +144,7 @@ async fn session_info_brings_the_attributes() {
     server.read_line().await;
     let result = json!({"startedAt": "2026-01-02T03:04:05Z", "playtimeSeconds": 60,
         "totalPlaytimeSeconds": 600, "attributes": {"private": "true"}});
-    server.answer(1, result).await;
+    server.answer(2, result).await;
     let Some(ClientEvent::MenuAnswer(MenuAnswer::SessionInfo(info))) = events.recv().await else {
         panic!("no session info");
     };
@@ -157,7 +165,7 @@ async fn a_bad_key_is_never_written() {
     let line = server.read_line().await;
     assert_eq!(
         (&line["id"], &line["method"]),
-        (&json!(2), &json!("sessionInfo"))
+        (&json!(3), &json!("sessionInfo"))
     );
 }
 
@@ -183,12 +191,12 @@ async fn a_second_set_within_a_tenth_of_a_second_is_held_back_unwritten() {
     assert!(queries.request(set(Some("true"))));
     server.read_line().await;
     server
-        .answer(1, json!({"attributes": {"private": "true"}}))
+        .answer(2, json!({"attributes": {"private": "true"}}))
         .await;
     events.recv().await;
     assert!(queries.request(set(None)));
     assert_eq!(events.recv().await, failed(SET, limited()));
     tokio::time::sleep(SET_GAP).await;
     assert!(queries.request(set(None)));
-    assert_eq!(server.read_line().await["id"], 2);
+    assert_eq!(server.read_line().await["id"], 3);
 }

@@ -11,8 +11,11 @@
 //! [`MenuRefresh`] says when. From IPC 1.3 on (`protocolMinor` 3 in `hello`) the run has
 //! attributes ([`RunAttributes`]); the menu reads and flips one of them, `private`
 //! ([`PrivateSwitch`]). The wire format is `protocol/v1/lapis-ipc.md` in `lapis-core`;
-//! all of its shapes, IPC 1.3's included, come from `lapis-ipc-types`.
+//! all of its shapes, IPC 1.3's included, come from `lapis-ipc-types`. From IPC 1.3 the first
+//! answer after `hello` ends the engine's sync notices on arrival
+//! ([`ClientEvent::ArrivalEnded`]); [`HudState`] then clears a saves state not told again.
 
+mod arrival;
 mod attributes;
 mod backoff;
 mod client;
@@ -44,6 +47,10 @@ mod fixtures;
 #[cfg(test)]
 #[path = "conformance_tests.rs"]
 mod conformance_tests;
+
+#[cfg(test)]
+#[path = "conformance_arrival_tests.rs"]
+mod conformance_arrival_tests;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
