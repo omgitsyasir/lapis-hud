@@ -1,11 +1,12 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
-# Check every crate file is reached by a mod, then run formatting, lints, and tests across the workspace
+# Check every crate file is reached by a mod and every dependency license is allowed, then run formatting, lints, and tests
 [windows]
 verify:
     @if ((Get-ChildItem -Path crates -Filter Cargo.toml -Recurse -ErrorAction SilentlyContinue).Count -gt 0) { \
         cargo fetch --locked; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo run -q -p xtask -- mod-check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+        just licenses; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo fmt --all -- --check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo clippy --workspace --all-targets -- -D warnings; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
         cargo test --workspace; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
@@ -13,11 +14,12 @@ verify:
         Write-Host "No workspace crates yet — scaffold check OK."; \
     }
 
-# Check every crate file is reached by a mod, then run formatting, lints, and tests across the workspace
+# Check every crate file is reached by a mod and every dependency license is allowed, then run formatting, lints, and tests
 [unix]
 verify:
     cargo fetch --locked
     cargo run -q -p xtask -- mod-check
+    just licenses
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
@@ -29,6 +31,20 @@ docs-check:
 # Check that every .rs file under crates/*/ and xtask/ is reached by a mod or #[path] (cfg ignored)
 mod-check:
     cargo run -q -p xtask -- mod-check
+
+# Check every dependency's license against the permissive allow-list in deny.toml (needs cargo-deny)
+[windows]
+licenses:
+    @if (-not (Get-Command cargo-deny -ErrorAction SilentlyContinue)) { Write-Error "cargo-deny not found: cargo install --locked cargo-deny"; exit 1 }; \
+    cargo deny check licenses; exit $LASTEXITCODE
+
+# Check every dependency's license against the permissive allow-list in deny.toml (needs cargo-deny)
+[unix]
+licenses:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v cargo-deny >/dev/null || { echo "cargo-deny not found: cargo install --locked cargo-deny" >&2; exit 1; }
+    cargo deny check licenses
 
 # Stage the release tree for a platform (windows|linux) under target/staging
 [windows]

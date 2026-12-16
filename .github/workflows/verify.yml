@@ -24,7 +24,7 @@ jobs:
           rustup override set 1.90
       - uses: taiki-e/install-action@v2
         with:
-          tool: just
+          tool: just,cargo-deny
       - run: just verify
 
   docs-check:
