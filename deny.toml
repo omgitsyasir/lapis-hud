@@ -1,0 +1,27 @@
+# cargo-deny config: only the license gate (`just licenses`, run by `just verify`).
+#
+# Policy: permissive licenses only. Nothing copyleft or weak-copyleft (GPL, LGPL, AGPL,
+# MPL, EPL, CDDL, ...) is allowed. Adding a license to `allow` needs a reason in the commit
+# message: which crate needs it and why the license is permissive.
+
+[graph]
+# Every platform the HUD builds for, so Linux-only deps (x11rb, ...) are checked from Windows
+# and Windows-only deps from Linux.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# Our own crates (`publish = false`) are MIT OR Apache-2.0 anyway; don't gate them.
+ignore = true

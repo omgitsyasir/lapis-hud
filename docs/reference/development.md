@@ -6,14 +6,36 @@ Not entry-checked by `just docs-check`.
 
 | Command | Does |
 | :--- | :--- |
-| `just verify` | `cargo fetch --locked` (every platform's packages, since the fixture tests read `cargo metadata --offline`), `just mod-check`, `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (what CI requires) |
+| `just verify` | `cargo fetch --locked` (every platform's packages, since the fixture tests read `cargo metadata --offline`), `just mod-check`, `just licenses`, `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (what CI requires) |
 | `just docs-check` | Checks `docs/reference/` against the code (see [README.md](README.md#checking)); a required CI job |
 | `just mod-check` | `cargo run -p xtask -- mod-check`: fails if any `.rs` file under `crates/*/` or `xtask/` is not reached from a crate root by `mod` or `#[path]` (see [The module check](#the-module-check)); part of `just verify`, so CI runs it |
+| `just licenses` | `cargo deny check licenses`: fails if any dependency's license is not on the allow-list in `deny.toml` (see [The license check](#the-license-check)); part of `just verify`, so CI runs it. Needs `cargo-deny` |
 | `just stage <platform>` | Builds and stages the release tree for `windows` or `linux` (host platform only) under `target/staging/<platform>` |
 | `just package <platform>` | Stages, then packs and verifies `dist/lapis-extension-<platform>.zip` (needs `lapis-extpack`: `LAPIS_EXTPACK` or `PATH`) |
 | `cargo run -p lapis-hud-app -- --demo` | Shows the demo toasts without an engine |
 
 Rust 1.90 is the minimum (`rust-version` in `Cargo.toml`).
+
+`just verify` also needs `cargo-deny` (`cargo install --locked cargo-deny`); without it,
+`just licenses` stops with `cargo-deny not found: cargo install --locked cargo-deny`. CI installs
+it in the `verify` job.
+
+## The license check
+
+`just licenses` runs `cargo deny check licenses` with `deny.toml` at the repo root. It checks the
+license of every package in the dependency graph for both targets the HUD builds for
+(`x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`, under `[graph] targets`), so Linux-only
+dependencies are checked on Windows too, and the other way round.
+
+- Only permissive licenses are allowed (`[licenses] allow`). Nothing copyleft or weak-copyleft
+  (GPL, LGPL, AGPL, MPL, EPL, CDDL, ...) goes on the list: a dependency that needs one is
+  replaced, not allowed.
+- Changing the allow-list needs a reason in the commit message (which crate needs the license,
+  and why it is permissive).
+- Our own crates are `publish = false` and skipped (`[licenses.private] ignore = true`); they are
+  `MIT OR Apache-2.0`.
+- Only the licenses check runs; cargo-deny's advisories, bans and sources checks are not part of
+  `just verify`.
 
 ## The module check
 
