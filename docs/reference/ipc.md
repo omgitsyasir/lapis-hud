@@ -2,17 +2,17 @@
 
 The HUD is a client of the Lapis local IPC, version 1, and runs as the engine's companion. The
 wire format lives once in `lapis-core` and is linked, not copied:
-[lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md)
-([finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#finding-the-engine),
-[framing](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#framing),
-[handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake),
-[notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
-[methods added in IPC 1.1](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#methods-added-in-ipc-11),
-[notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
-[run attributes added in IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#run-attributes-added-in-ipc-13),
-[sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#sync-state-on-arrival),
-[limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#limits),
-[reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)).
+[lapis-ipc.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md)
+([finding the engine](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#finding-the-engine),
+[framing](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#framing),
+[handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#handshake),
+[notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-from-the-engine),
+[methods added in IPC 1.1](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#methods-added-in-ipc-11),
+[notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
+[run attributes added in IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#run-attributes-added-in-ipc-13),
+[sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#sync-state-on-arrival),
+[limits](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#limits),
+[reconnecting](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#reconnecting)).
 This page says what the HUD itself sends, reads and does. The names are the tables in
 `crates/lapis-hud-ipc/src/surface.rs`; every message is read and written through the serde
 types of `lapis-ipc-types` (`crates/lapis-hud-ipc/src/wire.rs`), and the conformance tests
@@ -79,7 +79,7 @@ retry rules are in `reconnect.rs`.
   `sessionInfo` while it waited: that one was merged into it and gets its answer, failure
   included. Should the HUD's own limits ever hold it back, it is sent as soon as they allow.
   Its result fills the quick menu's session values and the private switch before the menu
-  first opens. Spec: [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#sync-state-on-arrival) ("Where arrival ends").
+  first opens. Spec: [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#sync-state-on-arrival) ("Where arrival ends").
 - A `Stopped(_)` makes the HUD exit at once, without waiting for toasts on screen, with one
   exception (since 0.4.0): when the connection was lost first and the reason is `RunOver` or
   `Unreachable`, the sync toasts ([`syncStateChanged`](#syncstatechanged),
@@ -136,8 +136,8 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** `encode_hello` in `crates/lapis-hud-ipc/src/wire.rs`; the handshake is
   `session.rs`. The token is never logged, and `IpcConfig`'s `Debug` hides it. Spec:
-  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#handshake);
-  `protocolMinor`: [handshake at IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#handshake).
+  [handshake](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#handshake);
+  `protocolMinor`: [handshake at IPC 1.3](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#handshake).
 
 ### `sessionInfo`
 
@@ -175,7 +175,7 @@ retry rules are in `reconnect.rs`.
   [Connection lifecycle](#connection-lifecycle)) and, as a `MenuAnswer`, fills the menu's
   session values and the private switch, open or not; its failures are silent. `encode_query` in
   `crates/lapis-hud-ipc/src/wire.rs`; answers are matched in `rpc.rs`. Spec:
-  [sessionInfo](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#sessioninfo).
+  [sessionInfo](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#sessioninfo).
 
 ### `achievementSummary`
 
@@ -197,7 +197,7 @@ retry rules are in `reconnect.rs`.
   ```
 
 - **Notes:** `iconPath` is untrusted, as in `achievementUnlocked`. Asked with `sessionInfo`.
-  Spec: [achievementSummary](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#achievementsummary).
+  Spec: [achievementSummary](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#achievementsummary).
 
 ### `takeSnapshot`
 
@@ -221,7 +221,7 @@ retry rules are in `reconnect.rs`.
 
 - **Notes:** Only on Enter in the open quick menu, and never while one is waiting for its
   answer. Never sent to find out whether the engine supports it: a `-32601` to either data
-  query marks it unavailable too. Spec: [takeSnapshot](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#takesnapshot).
+  query marks it unavailable too. Spec: [takeSnapshot](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#takesnapshot).
 
 ### `setRunAttribute`
 
@@ -267,7 +267,7 @@ retry rules are in `reconnect.rs`.
   and is held besides to the engine's own 10 a second per connection on top of the run budget
   (`ATTRIBUTE_REQUESTS_PER_SECOND`: `SET_GAP`, 100 ms, between sets). `encode_query` in
   `crates/lapis-hud-ipc/src/wire.rs`; the answer is read in `rpc.rs`; the switch is
-  `private_switch.rs`. Spec: [setRunAttribute](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#setrunattribute).
+  `private_switch.rs`. Spec: [setRunAttribute](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#setrunattribute).
 
 ## Consumed
 
@@ -297,7 +297,7 @@ retry rules are in `reconnect.rs`.
   local file of at most 4 MiB whose image is at most 2048 px a side; a decoder panic is caught;
   anything wrong means a toast without an icon. Decoding is `notification()` in
   `crates/lapis-hud-ipc/src/wire.rs` and `AchievementUnlock::from_notice` in `unlock.rs`. Spec:
-  [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-from-the-engine).
+  [notifications](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-from-the-engine).
 
 ### `suspended`
 
@@ -377,8 +377,8 @@ retry rules are in `reconnect.rs`.
   [Connection lifecycle](#connection-lifecycle)). Decoding is `update_from_notice` in
   `crates/lapis-hud-ipc/src/sync.rs`; the toast policy is `toasts_saves`; the words are
   `crates/lapis-hud-app/src/sync_text.rs`. Spec:
-  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
-  [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#sync-state-on-arrival).
+  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12),
+  [sync state on arrival](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#sync-state-on-arrival).
 
 ### `conflictDetected`
 
@@ -401,7 +401,7 @@ retry rules are in `reconnect.rs`.
 - **Notes:** The `conflictId` is never kept, shown or logged; the player resolves the conflict
   in the host, not through the HUD. Like `syncStateChanged` it may arrive after the game exits.
   `conflict_from_notice` in `crates/lapis-hud-ipc/src/sync.rs`. Spec:
-  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12).
+  [notifications added in IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12).
 
 ### `runAttributesChanged`
 
@@ -425,4 +425,4 @@ retry rules are in `reconnect.rs`.
   host's included, so it comes with the HUD's own `setRunAttribute` too, before or after its
   answer. One that arrives before the answer to `hello` is kept like any early notice. Values
   are never logged, and `RunAttributes`'s `Debug` shows the keys only. `notification()` in
-  `crates/lapis-hud-ipc/src/wire.rs`. Spec: [runAttributesChanged](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#runattributeschanged).
+  `crates/lapis-hud-ipc/src/wire.rs`. Spec: [runAttributesChanged](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#runattributeschanged).

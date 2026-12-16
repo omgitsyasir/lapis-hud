@@ -127,7 +127,8 @@ impl Calls {
     }
 
     /// When a query may next be admitted: the cooldown's end, else the next token, else the
-    /// first deadline when too many wait, else `now`.
+    /// first deadline when too many wait, else `now`. Called after [`expired`](Self::expired)
+    /// at `now` (as the serve loop does), a first deadline it gives is later than `now`.
     pub(crate) fn free_at(&self, now: Instant) -> Instant {
         if let Some(until) = self.cooldown_until.filter(|until| now < *until) {
             return until;

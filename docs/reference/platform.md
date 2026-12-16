@@ -2,7 +2,7 @@
 
 Free-form notes on how the HUD behaves on each system. Not entry-checked by `just docs-check`.
 The companion rules are the engine's:
-[lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md).
+[lapis-companion.md](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-companion.md).
 
 ## Never taking focus
 
@@ -43,11 +43,11 @@ renderer can replace the presenter without touching the IPC or the state.
 
 ## Exiting in time
 
-The engine [stops a companion](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#lifecycle)
+The engine [stops a companion](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-companion.md#lifecycle)
 5 seconds after the run's connections close, and never later than 15 seconds after the game's
 exit. The connections close when the clean-up after the game ends; that clean-up includes the
 sync of the game's saves, which is capped at 10 s from the exit and is reported over the IPC
-until then ([IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12)). Before closing, core
+until then ([IPC 1.2](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#notifications-added-in-ipc-12)). Before closing, core
 lets queued lines be read for up to 1 s (`lapis-rpc`'s write linger; not in the spec text).
 
 After the connection ends the client looks for the engine for at most 1.5 s
@@ -72,7 +72,7 @@ without a word) mean `Stopped(RunOver)`, and running out of time means `Stopped(
 - **Engine shutdown:** the engine kills its companions at once, although the game keeps
   running.
 - **Engine crash:** a companion left behind
-  [reconnects](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#reconnecting)
+  [reconnects](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#reconnecting)
   with the same token, within the 1.5 s window; a later engine starts no new companion for a
   game that is still running.
 
@@ -99,7 +99,7 @@ log is set up).
 
 The HUD is a native program. A companion is started beside a game run through Wine or Proton
 too, and gets `LAPIS_IPC_ENDPOINT` and `LAPIS_IPC_TOKEN` although the game gets neither
-([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-companion.md#what-it-is-given)).
+([spec](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-companion.md#what-it-is-given)).
 
 ## Windows
 

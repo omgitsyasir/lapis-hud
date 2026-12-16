@@ -5,7 +5,7 @@ The HUD sends [`hello`](ipc.md#hello) and, for the quick menu, four queries
 [`takeSnapshot`](ipc.md#takesnapshot) and, since 0.5.0,
 [`setRunAttribute`](ipc.md#setrunattribute)), so the error codes it acts on come from the answers to
 `hello` and to queries. It reads `error.data.code`, and of the JSON-RPC codes only `-32601`
-([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#errors)). For `hello`, any other code, an answer without one (such as
+([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#errors)). For `hello`, any other code, an answer without one (such as
 `-326xx`), and a connection that closes without an answer all count as a refusal. The names
 are `ERROR_CODES_HANDLED` in `crates/lapis-hud-ipc/src/surface.rs`.
 
@@ -115,7 +115,7 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
   ```
 
 - **Notes:** An engine code, not one of `ipc.*`
-  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.9/protocol/v1/lapis-ipc.md#errors)).
+  ([spec: errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#errors)).
   `crates/lapis-hud-ipc/src/session.rs` (`handshake`).
 
 ### `ipc.rateLimited`
@@ -164,7 +164,7 @@ does with it is `menu.rs` (`MenuAnswers::apply`). Every failure but `Lost` is lo
 
 - **Notes:** `ERROR_INVALID_ATTRIBUTE` in `surface.rs` is `RUN_INVALID_ATTRIBUTE` of
   `lapis-ipc-types`; `data.paths` is read by its `ErrorData` and ignored.
-  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`). Spec: [errors](https://github.com/omgitsyasir/lapis-core/blob/89ea072e086493d26b0e1c8c421cb173bedb0acd/protocol/v1/lapis-ipc.md#errors).
+  `crates/lapis-hud-ipc/src/rpc.rs` (`failure`). Spec: [errors](https://github.com/omgitsyasir/lapis-core/blob/v0.1.0-beta.10/protocol/v1/lapis-ipc.md#errors).
 
 ### `-32601`
 

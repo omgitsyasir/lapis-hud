@@ -197,3 +197,55 @@ fn a_cancelled_query_is_answered_once() {
     assert_eq!(answer, Some(failed(Snap, QueryFailure::Unexpected)));
     assert_eq!(calls.cancel(id, QueryFailure::Unexpected), None);
 }
+
+/// Fills the queue by hand: one query of each kind waits at most, so `admit` never fills it.
+fn wait(calls: &mut Calls, kind: MenuRequestKind, deadline: Instant, quiet: bool) {
+    let id = calls.next_id;
+    calls.next_id += 1;
+    calls.waiting.push(Waiting {
+        id,
+        kind,
+        deadline,
+        quiet,
+    });
+}
+
+#[test]
+fn a_full_queue_past_its_deadline_does_not_spin() {
+    let (mut calls, start) = calls();
+    let set = MenuRequestKind::SetRunAttribute;
+    let kinds = [Summary, Snap, set];
+    for n in 0..MAX_IN_FLIGHT {
+        wait(&mut calls, kinds[n % 3], start + REFILL, n == 0);
+    }
+    let now = start + REFILL * 2;
+    // Before the sweep the queue is full and its first deadline is gone: a retry armed now
+    // fires at once and is refused again.
+    assert_eq!(calls.free_at(now), now);
+    assert_eq!(calls.admit_quiet(Info, now), refused(Info, RATE_LIMITED));
+    let timed_out = calls.expired(now);
+    assert_eq!(
+        timed_out.len(),
+        MAX_IN_FLIGHT - 1,
+        "the quiet one answers nobody"
+    );
+    assert!(timed_out
+        .iter()
+        .all(|answer| matches!(answer, MenuAnswer::Failed { failure, .. } if *failure == QueryFailure::TimedOut)));
+    assert_eq!(calls.free_at(now), now);
+    assert!(matches!(calls.admit_quiet(Info, now), Admit::Send(_)));
+
+    // Still full after the sweep: the retry waits for the first deadline left, after `now`.
+    let (mut calls, start) = self::calls();
+    wait(&mut calls, Summary, start + REFILL, false);
+    for n in 0..MAX_IN_FLIGHT {
+        wait(&mut calls, kinds[n % 3], start + REFILL * 5, false);
+    }
+    let now = start + REFILL * 2;
+    assert_eq!(
+        calls.expired(now),
+        [failed(Summary, QueryFailure::TimedOut)]
+    );
+    assert_eq!(calls.free_at(now), start + REFILL * 5);
+    assert!(calls.free_at(now) > now);
+}

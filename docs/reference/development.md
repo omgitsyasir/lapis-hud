@@ -59,22 +59,16 @@ never reached, and every `mod name;` whose file is missing. It prints
 
 ## The lapis-core pin
 
-Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.9`**. In this
+Every writable Lapis repo builds against one `lapis-core` tag: **`v0.1.0-beta.10`**. In this
 repo it appears in:
 
-- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.9`
-  and `core-ref: 'v0.1.0-beta.9'` (the `lapis-extpack` that packs and verifies releases).
+- `.github/workflows/release.yml`: `uses: omgitsyasir/lapis-core/.github/workflows/extension-release.yml@v0.1.0-beta.10`
+  and `core-ref: 'v0.1.0-beta.10'` (the `lapis-extpack` that packs and verifies releases).
 - `.github/workflows/package-check.yml`: the default of `LAPIS_CORE_REF`. The repo variable
   `LAPIS_CORE_REF` overrides it, for package-check only.
-- The spec links in `docs/reference/` (`blob/v0.1.0-beta.9/...`).
+- The spec links in `docs/reference/` (`blob/v0.1.0-beta.10/...`).
 - `crates/lapis-hud-ipc/Cargo.toml`: the `lapis-ipc-types` git dependency, and its entry in
   `Cargo.lock` (pinned by tag).
-
-On `feat/p8-hud-01-private-toggle` only, `crates/lapis-hud-ipc/Cargo.toml` pins
-`lapis-ipc-types` by `rev = "89ea072e086493d26b0e1c8c421cb173bedb0acd"` (IPC 1.3 on core's
-`dev`, with "where arrival notices end"; not yet tagged), and `Cargo.lock` likewise. CI's `LAPIS_CORE_REF` and the release
-`core-ref` stay `v0.1.0-beta.9` there: they only build `lapis-extpack`, which is the same at
-both. The branch merges to `dev` only after the pin moves to tag `v0.1.0-beta.10` everywhere.
 
 ## lapis-ipc-types and the fixtures
 

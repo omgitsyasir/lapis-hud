@@ -47,6 +47,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         let mut boundary = Boundary::new(protocol_minor);
         let mut arrival_open = ends_arrival(protocol_minor);
         loop {
+            // Queries out of time are answered first: a full queue past its first deadline
+            // would otherwise arm the retry below at once, again and again, until the
+            // deadline branch ran.
+            if !answer_all(events, calls.expired(Instant::now())).await {
+                return false;
+            }
             if let Some(id) = boundary.send(&mut calls, Instant::now()) {
                 // Never answered to anyone should it fail: nobody asked it.
                 match encode_query(id, &MenuRequest::SessionInfo) {
