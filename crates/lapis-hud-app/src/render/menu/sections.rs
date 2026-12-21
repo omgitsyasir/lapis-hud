@@ -1,14 +1,15 @@
-//! The quick menu's rows. Each draws at the pen's line and moves the pen past itself.
+//! The quick menu's parts. Each draws at the pen's line and moves the pen past itself.
+//! Lengths given to the pen's methods are logical unless named physical.
 
-use lapis_hud_ipc::{AchievementUnlock, Fetched, InProgress, SnapshotState};
-use tiny_skia::{FillRule, Pixmap, PixmapPaint, Stroke, Transform};
+use lapis_hud_ipc::{AchievementUnlock, InProgress, SnapshotState};
+use tiny_skia::{FillRule, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
 use super::super::text::{clean, Fonts, Weight};
 use super::super::theme::{self, Rgb};
 use super::super::{paint, rounded_rect, Area};
 use crate::icon;
 
-/// Where the next row goes. Lengths given to its methods are logical unless named physical.
+/// Where the next row goes, and the game's accent.
 pub(super) struct Pen<'a> {
     pub(super) fonts: &'a Fonts,
     pub(super) pixmap: &'a mut Pixmap,
@@ -19,6 +20,8 @@ pub(super) struct Pen<'a> {
     pub(super) width: f32,
     /// The next row's top, logical.
     pub(super) top: f32,
+    /// The game's accent: progress, the focus ring and the primary action.
+    pub(super) accent: Rgb,
 }
 
 impl Pen<'_> {
@@ -62,11 +65,25 @@ impl Pen<'_> {
             .stroke_path(&path, &tone, &stroke, identity, None);
     }
 
-    /// Draws `text` at physical `x` in the line of logical height `line` at the pen.
-    pub(super) fn text(&mut self, text: &str, font: (Weight, f32), colour: Rgb, x: f32, line: f32) {
-        let (size, top, line) = (self.s(font.1), self.s(self.top), self.s(line));
+    /// Draws `text` at physical `x` in the line of logical height `line` at physical `top`.
+    pub(super) fn text_at(
+        &mut self,
+        text: &str,
+        font: (Weight, f32),
+        colour: Rgb,
+        x: f32,
+        top: f32,
+        line: f32,
+    ) {
+        let (size, top, line) = (self.s(font.1), self.s(top), self.s(line));
         self.fonts
             .draw(self.pixmap, text, font.0, size, colour, (x, top), line);
+    }
+
+    /// Draws `text` at physical `x` in the line of logical height `line` at the pen.
+    pub(super) fn text(&mut self, text: &str, font: (Weight, f32), colour: Rgb, x: f32, line: f32) {
+        let top = self.top;
+        self.text_at(text, font, colour, x, top, line);
     }
 
     pub(super) fn width_of(&self, text: &str, (weight, size): (Weight, f32)) -> f32 {
@@ -82,25 +99,14 @@ impl Pen<'_> {
 const BODY: (Weight, f32) = (Weight::Regular, theme::TITLE_SIZE);
 const NAME: (Weight, f32) = (Weight::SemiBold, theme::TITLE_SIZE);
 const SMALL: (Weight, f32) = (Weight::Regular, theme::MENU_LABEL_SIZE);
-const BUTTON: (Weight, f32) = (Weight::Medium, theme::TITLE_SIZE);
+const BUTTON: (Weight, f32) = (Weight::SemiBold, theme::TITLE_SIZE);
+const CHIP: (Weight, f32) = (Weight::Medium, theme::CHIP_SIZE);
 
 /// What stands for a value still asked for, and for one not to be had.
 pub(super) const LOADING: &str = "\u{2026}";
 pub(super) const UNAVAILABLE: &str = "Unavailable";
 /// The most characters of an engine's refusal code shown.
 pub(super) const MAX_CODE: usize = 48;
-
-pub(super) fn heading(pen: &mut Pen, text: &str) {
-    let font = (Weight::SemiBold, theme::MENU_HEADING_SIZE);
-    pen.text(
-        text,
-        font,
-        theme::TEXT_PRIMARY,
-        pen.left,
-        theme::MENU_HEADING_LINE,
-    );
-    pen.advance(theme::MENU_HEADING_LINE);
-}
 
 /// One line of small text: a section's name, a hint or a note.
 pub(super) fn small(pen: &mut Pen, text: &str, weight: Weight, colour: Rgb) {
@@ -110,37 +116,172 @@ pub(super) fn small(pen: &mut Pen, text: &str, weight: Weight, colour: Rgb) {
     pen.advance(theme::MENU_LABEL_LINE);
 }
 
-/// A name on the left and its value on the right.
-pub(super) fn label_value_row(pen: &mut Pen, label: &str, value: Fetched<&str>) {
-    let (value, colour) = match value {
-        Fetched::Known(value) => (value, theme::TEXT_SECONDARY),
-        Fetched::Loading => (LOADING, theme::TEXT_MUTED),
-        Fetched::Unavailable => (UNAVAILABLE, theme::TEXT_MUTED),
-    };
-    let right = pen.left + pen.width;
-    let value_x = right - pen.width_of(value, BODY);
-    pen.text(
-        label,
-        BODY,
-        theme::TEXT_PRIMARY,
-        pen.left,
-        theme::MENU_ROW_LINE,
-    );
-    pen.text(value, BODY, colour, value_x, theme::MENU_ROW_LINE);
-    pen.advance(theme::MENU_ROW_LINE);
+/// A 1 px hairline across the content at the pen.
+pub(super) fn divider(pen: &mut Pen) {
+    let y = pen.s(pen.top).round();
+    let line = pen.s(theme::BORDER).round().max(1.0);
+    pen.fill((pen.left, y, pen.width, line), 0.0, theme::BORDER_SUBTLE);
+    pen.advance(theme::BORDER);
 }
 
-/// A bar across the content, filled to `fraction`. Returns the track, physical.
+fn polygon(pixmap: &mut Pixmap, points: &[(f32, f32)], colour: Rgb, alpha: f32) {
+    let Some(&(x0, y0)) = points.first() else {
+        return;
+    };
+    let mut builder = PathBuilder::new();
+    builder.move_to(x0, y0);
+    for &(x, y) in &points[1..] {
+        builder.line_to(x, y);
+    }
+    builder.close();
+    if let Some(path) = builder.finish() {
+        pixmap.fill_path(
+            &path,
+            &paint(colour, alpha),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
+/// The crystal gem in the game's accent, with a faint glow: the HUD's mark.
+pub(super) fn gem(pen: &mut Pen, x: f32, y: f32) {
+    let size = pen.s(theme::GEM_SIZE);
+    let accent = pen.accent;
+    let white = Rgb(255, 255, 255);
+    let black = Rgb(0, 0, 0);
+    if let Some(circle) = PathBuilder::from_circle(x + size / 2.0, y + size / 2.0, size * 0.9) {
+        pen.pixmap.fill_path(
+            &circle,
+            &paint(accent, 0.16),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+    let p = |u: f32, v: f32| (x + u * size, y + v * size);
+    let (top, right, bottom, left, centre) = (
+        p(0.5, 0.03),
+        p(0.95, 0.36),
+        p(0.5, 0.97),
+        p(0.05, 0.36),
+        p(0.5, 0.42),
+    );
+    polygon(
+        pen.pixmap,
+        &[top, centre, left],
+        mix(white, accent, 0.5),
+        1.0,
+    );
+    polygon(
+        pen.pixmap,
+        &[top, right, centre],
+        mix(white, accent, 0.22),
+        1.0,
+    );
+    polygon(
+        pen.pixmap,
+        &[left, centre, bottom],
+        mix(black, accent, 0.45),
+        1.0,
+    );
+    polygon(
+        pen.pixmap,
+        &[centre, right, bottom],
+        mix(black, accent, 0.18),
+        1.0,
+    );
+}
+
+/// A small rounded chip with text, at physical `x` on the pen's line of height `height`.
+/// Returns its width.
+pub(super) fn chip(pen: &mut Pen, x: f32, text: &str, colour: Rgb, line: f32) -> f32 {
+    let height = pen.s(theme::CHIP_HEIGHT).round();
+    let top = pen.top;
+    let width = (pen.width_of(text, CHIP) + 2.0 * pen.s(theme::CHIP_SIDE)).round();
+    let y = pen.s(top + (line - theme::CHIP_HEIGHT) / 2.0).round();
+    let place = (x, y, width, height);
+    let radius = pen.s(6.0);
+    pen.fill(place, radius, theme::BG_SURFACE);
+    let line_w = pen.s(theme::BORDER).round().max(1.0);
+    pen.outline(place, radius, line_w, theme::BORDER_SUBTLE);
+    pen.text_at(
+        text,
+        CHIP,
+        colour,
+        x + pen.s(theme::CHIP_SIDE),
+        top + (line - theme::CHIP_HEIGHT) / 2.0,
+        theme::CHIP_HEIGHT,
+    );
+    width
+}
+
+/// A stat tile at physical `x` and the pen's line. When `bar` is given, a progress bar in
+/// the game's accent sits at its bottom. Returns that bar's area, physical.
+pub(super) fn stat_tile(
+    pen: &mut Pen,
+    x: f32,
+    width: f32,
+    label: &str,
+    value: &str,
+    value_colour: Rgb,
+    bar: Option<f32>,
+) -> Option<Area> {
+    let top = pen.top;
+    let scale = pen.scale;
+    let y = (top * scale).round();
+    let w = width.round();
+    let h = (theme::TILE_HEIGHT * scale).round();
+    let radius = theme::TILE_RADIUS * scale;
+    pen.fill((x, y, w, h), radius, theme::BG_SURFACE);
+    let line = (theme::BORDER * scale).round().max(1.0);
+    pen.outline((x, y, w, h), radius, line, theme::BORDER_SUBTLE);
+    let pad = theme::TILE_PADDING * scale;
+    let label_font = (Weight::Medium, theme::TILE_LABEL_SIZE);
+    let value_font = (Weight::SemiBold, theme::TILE_VALUE_SIZE);
+    let room = w - 2.0 * pad;
+    let label = pen.fit(label, label_font, room);
+    pen.text_at(
+        &label,
+        label_font,
+        theme::TEXT_MUTED,
+        x + pad,
+        top + 11.0,
+        15.0,
+    );
+    let value = pen.fit(value, value_font, room);
+    pen.text_at(&value, value_font, value_colour, x + pad, top + 28.0, 22.0);
+    let fraction = bar?;
+    let bx = (x + pad).round();
+    let bw = room.round();
+    let by = ((top + 57.0) * scale).round();
+    let bh = (theme::PROGRESS_HEIGHT * scale).round().max(2.0);
+    pen.fill((bx, by, bw, bh), bh / 2.0, theme::BG_ACTIVE);
+    let filled = (bw * fraction.clamp(0.0, 1.0)).round();
+    if filled > 0.0 {
+        pen.fill((bx, by, filled, bh), bh / 2.0, pen.accent);
+    }
+    Some(Area {
+        x: bx as i32,
+        y: by as i32,
+        width: bw as u32,
+        height: bh as u32,
+    })
+}
+
+/// A bar across the content, filled to `fraction` in the game's accent. Returns the track,
+/// physical.
 pub(super) fn progress_bar(pen: &mut Pen, fraction: f32) -> Area {
     let (y, height) = (
         pen.s(pen.top).round(),
-        pen.s(theme::PROGRESS_HEIGHT).round(),
+        pen.s(theme::PROGRESS_HEIGHT).round().max(2.0),
     );
     let (x, width) = (pen.left.round(), pen.width.round());
     pen.fill((x, y, width, height), height / 2.0, theme::BG_ACTIVE);
     let filled = (width * fraction.clamp(0.0, 1.0)).round();
     if filled > 0.0 {
-        pen.fill((x, y, filled, height), height / 2.0, theme::ACCENT);
+        pen.fill((x, y, filled, height), height / 2.0, pen.accent);
     }
     pen.advance(theme::PROGRESS_HEIGHT);
     Area {
@@ -154,7 +295,7 @@ pub(super) fn progress_bar(pen: &mut Pen, fraction: f32) -> Area {
 pub(super) fn unlock_row(pen: &mut Pen, unlock: &AchievementUnlock) {
     let side = pen.s(theme::MENU_ICON).round();
     let (x, y) = (pen.left.round(), pen.s(pen.top).round());
-    let radius = pen.s(theme::ICON_RADIUS);
+    let radius = pen.s(8.0);
     let picture = unlock.icon_path.as_deref();
     match picture.and_then(|path| icon::load(path, side as u32, radius)) {
         Some(picture) => {
@@ -179,7 +320,7 @@ pub(super) fn unlock_row(pen: &mut Pen, unlock: &AchievementUnlock) {
         let place = (right - pill_width, pill_y, pill_width, height);
         pen.fill(place, height / 2.0, pill.fill);
         let border = pen.s(theme::BORDER).round().max(1.0);
-        let faint = mix(pill.border, theme::BG_ELEVATED, theme::PILL_BORDER_ALPHA);
+        let faint = mix(pill.border, theme::BG_PANEL, theme::PILL_BORDER_ALPHA);
         pen.outline(place, height / 2.0, border, faint);
         let label = (Weight::Medium, theme::PILL_SIZE);
         let text_x = right - pill_width + pen.s(theme::PILL_SIDE);
@@ -217,7 +358,7 @@ pub(super) fn in_progress_row(pen: &mut Pen, item: &InProgress) {
         count_x,
         theme::MENU_ROW_LINE,
     );
-    pen.advance(theme::MENU_ROW_LINE);
+    pen.advance(theme::MENU_ROW_LINE + 2.0);
     let fraction = match item.max {
         0 => 0.0,
         max => item.current.min(max) as f32 / max as f32,
@@ -255,16 +396,16 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState, focused: boo
     let line = pen.s(theme::BORDER).round().max(1.0);
     let text = if primary {
         if focused {
-            super::toggle::focus_ring(pen, place, radius, theme::ACCENT);
+            super::toggle::focus_ring(pen, place, radius, pen.accent);
         }
-        pen.fill(place, radius, theme::ACCENT);
+        pen.fill(place, radius, pen.accent);
         theme::ACCENT_FG
     } else {
         pen.fill(place, radius, theme::BG_SURFACE);
         pen.outline(place, radius, line, theme::BORDER_SUBTLE);
         theme::TEXT_MUTED
     };
-    pen.text(label, BUTTON, text, x + side, theme::BUTTON_HEIGHT);
+    pen.text_at(label, BUTTON, text, x + side, pen.top, theme::BUTTON_HEIGHT);
     if let Some((caption, colour)) = caption {
         let at = x + width + pen.s(theme::ICON_GAP);
         let caption = pen.fit(&caption, SMALL, pen.left + pen.width - at);
@@ -277,6 +418,32 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState, focused: boo
         width: width as u32,
         height: height as u32,
     }
+}
+
+/// The close hint: key caps for the hotkey (when there is one) and Esc.
+pub(super) fn key_hint(pen: &mut Pen, hotkey: Option<&str>) {
+    let top = pen.top;
+    let y = pen.s(top + (theme::CHIP_HEIGHT - theme::MENU_LABEL_SIZE) / 2.0 - 1.0);
+    let mut x = pen.left.round();
+    let gap = pen.s(6.0);
+    let mut part = |pen: &mut Pen, text: &str, cap: bool| {
+        let font = if cap { CHIP } else { SMALL };
+        let width = if cap {
+            chip(pen, x, text, theme::TEXT_SECONDARY, theme::CHIP_HEIGHT)
+        } else {
+            let width = pen.width_of(text, font);
+            pen.text_at(text, font, theme::TEXT_MUTED, x, y, theme::MENU_LABEL_SIZE);
+            width
+        };
+        x += width + gap;
+    };
+    if let Some(hotkey) = hotkey {
+        part(pen, &clean(hotkey), true);
+        part(pen, "or", false);
+    }
+    part(pen, "Esc", true);
+    part(pen, "to close", false);
+    pen.advance(theme::CHIP_HEIGHT);
 }
 
 /// `top` at `alpha` over `under`, opaque.

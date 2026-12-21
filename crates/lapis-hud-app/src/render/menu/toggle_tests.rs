@@ -12,7 +12,8 @@ const SCREEN: (u32, u32) = (1280, 720);
 fn view(private: Option<PrivateSwitch>, focus: MenuItem) -> MenuView {
     MenuView {
         menu: QuickMenu {
-            title: Some("game-1".into()),
+            id: Some("game-1".into()),
+            title: Some("Test Game".into()),
             platform: None,
             session_playtime: Some(std::time::Duration::from_secs(60)),
             total_playtime: Fetched::Unavailable,
@@ -25,6 +26,7 @@ fn view(private: Option<PrivateSwitch>, focus: MenuItem) -> MenuView {
         },
         hotkey: None,
         focus,
+        accent: theme::ACCENT,
     }
 }
 
@@ -62,7 +64,7 @@ fn spots(drawn: &Drawn, scale: f32) -> ((i32, i32), i32, i32) {
 }
 
 fn dim(colour: theme::Rgb) -> theme::Rgb {
-    mix(colour, theme::BG_ELEVATED, theme::DISABLED_ALPHA)
+    mix(colour, theme::BG_PANEL, theme::DISABLED_ALPHA)
 }
 
 #[test]

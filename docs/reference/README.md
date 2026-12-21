@@ -113,7 +113,7 @@ Also there: how every failure ends, how a query failure ends, and the
 
 | Value | Comes from |
 | :--- | :--- |
-| Title | `sessionInfo` (game name), else the `hello` answer's game id, with its `platform` |
+| Title | `sessionInfo` (game name), never the raw game id (`In game` until answered), with its `platform` as a chip |
 | Session playtime | `sessionInfo`, else the HUD's clock since the first connection |
 | Recent unlocks | `achievementSummary`, else the `achievementUnlocked` seen this run |
 | Total playtime | `sessionInfo` |

@@ -22,11 +22,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetForegroundWindow, GetWindowLongW, IsWindow, SetForegroundWindow,
-    SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT, MA_ACTIVATE, MA_NOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE,
-    WM_ACTIVATE, WM_ENDSESSION, WM_HOTKEY, WM_KEYDOWN, WM_MOUSEACTIVATE, WM_NCHITTEST,
-    WM_QUERYENDSESSION,
+    DefWindowProcW, GetForegroundWindow, GetWindowLongW, IsWindow, PostMessageW,
+    SetForegroundWindow, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT,
+    MA_ACTIVATE, MA_NOACTIVATE, SC_CLOSE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_ENDSESSION, WM_HOTKEY, WM_KEYDOWN,
+    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_QUERYENDSESSION, WM_SYSCOMMAND,
 };
 
 use super::{failure, Window, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT};
@@ -38,10 +38,15 @@ pub(in crate::present::windows) const HOTKEY_ID: i32 = 1;
 /// What the window procedure saw, for the next pump. The session's end stays set.
 static PENDING: AtomicU8 = AtomicU8::new(0);
 const SESSION_END: u8 = 1;
+/// Set with [`DISMISS`] when Alt+F4 (or any close) reaches the HUD while its quick menu is
+/// open: the close belongs to the game under it and is sent there when the menu lets go.
+const FORWARD_CLOSE: u8 = 2;
 const DISMISS: u8 = 4;
 const ACTIVATE: u8 = 8;
 const PREVIOUS: u8 = 16;
 const NEXT: u8 = 32;
+/// Kept by [`pending`] for the one who handles them (`Window::release` for the close).
+const KEPT: u8 = SESSION_END | FORWARD_CLOSE;
 /// Hotkey presses since the last pump, one toggle each.
 static TOGGLES: AtomicU32 = AtomicU32::new(0);
 /// Set only while the quick menu has the input.
@@ -63,7 +68,7 @@ pub(in crate::present::windows) struct Pumped {
 
 /// Takes what the procedure saw since the last call. The session's end stays set.
 pub(super) fn pending() -> Pumped {
-    let bits = PENDING.fetch_and(SESSION_END, Ordering::SeqCst);
+    let bits = PENDING.fetch_and(KEPT, Ordering::SeqCst);
     Pumped {
         session_ending: bits & SESSION_END != 0,
         toggles: TOGGLES.swap(0, Ordering::SeqCst),
@@ -90,6 +95,16 @@ fn note(bit: u8) {
     PENDING.fetch_or(bit, Ordering::SeqCst);
 }
 
+/// Whether the close command was sent (Alt+F4 is `SC_CLOSE`, with the low four bits free).
+fn is_close(wparam: WPARAM) -> bool {
+    (wparam & 0xFFF0) == SC_CLOSE as WPARAM
+}
+
+/// Takes the pending forward-the-close request, if any.
+fn take_forward_close() -> bool {
+    PENDING.fetch_and(!FORWARD_CLOSE, Ordering::SeqCst) & FORWARD_CLOSE != 0
+}
+
 /// Counts a hotkey press. Wraps rather than panics, which no one can press that often.
 fn note_hotkey() {
     TOGGLES.fetch_add(1, Ordering::SeqCst);
@@ -114,6 +129,23 @@ pub(super) unsafe extern "system" fn procedure(
         WM_KEYDOWN if interactive && !repeated(lparam) && menu_key(wparam).is_some() => {
             if let Some(bit) = menu_key(wparam) {
                 note(bit);
+            }
+            0
+        }
+        // Alt+F4 while the menu holds the input: the HUD window must never be destroyed or
+        // swallow the close. The menu dismisses and the game gets the same close command
+        // when the input goes back to it (`Window::release`).
+        WM_SYSCOMMAND if is_close(wparam) => {
+            if interactive {
+                note(DISMISS);
+                note(FORWARD_CLOSE);
+            }
+            0
+        }
+        WM_CLOSE => {
+            if interactive {
+                note(DISMISS);
+                note(FORWARD_CLOSE);
             }
             0
         }
@@ -185,21 +217,25 @@ impl Window {
     }
 
     /// Makes the window click-through and non-activating again and, if it is still in
-    /// front, gives the front back to the window that had it. Does nothing twice.
+    /// front, gives the front back to the window that had it. An Alt+F4 the menu took is
+    /// handed to that window as the same close command. Does nothing twice.
     pub(in crate::present::windows) fn release(&mut self) {
         let was = INTERACTIVE.swap(false, Ordering::SeqCst);
         let previous = std::mem::replace(&mut self.previous, null_mut());
+        let forward = take_forward_close();
         if !was {
             return;
         }
         self.set_styles(true);
         // SAFETY: `previous` may have been closed meanwhile, so it is checked with
-        // IsWindow first, and SetForegroundWindow fails harmlessly if it is refused or the
-        // window goes in between. Nothing is given back if the user has moved on to
-        // another window.
+        // IsWindow first, and the calls fail harmlessly if it is refused or the window goes
+        // in between. Nothing is given back if the user has moved on to another window.
         unsafe {
-            let ours = GetForegroundWindow() == self.handle;
-            if ours && !previous.is_null() && IsWindow(previous) != 0 {
+            let alive = !previous.is_null() && IsWindow(previous) != 0;
+            if alive && forward {
+                PostMessageW(previous, WM_SYSCOMMAND, SC_CLOSE as WPARAM, 0);
+            }
+            if alive && (forward || GetForegroundWindow() == self.handle) {
                 SetForegroundWindow(previous);
             }
         }
@@ -242,6 +278,13 @@ mod tests {
         assert!(second.session_ending);
         assert!(!second.dismiss && !second.activate);
         assert!(!second.previous && !second.next);
+        // A close the quick menu took stays pending until the input goes back.
+        note(FORWARD_CLOSE);
+        note(DISMISS);
+        let third = pending();
+        assert!(third.dismiss && !third.activate);
+        assert!(take_forward_close());
+        assert!(!take_forward_close());
     }
 
     #[test]
@@ -254,5 +297,14 @@ mod tests {
         );
         assert_eq!((key(VK_UP), key(VK_DOWN)), (Some(PREVIOUS), Some(NEXT)));
         assert_eq!(key(0x41), None);
+    }
+
+    #[test]
+    fn the_close_command_is_recognised() {
+        let close = SC_CLOSE as WPARAM;
+        assert!(is_close(close));
+        assert!(is_close(close | 0x0f));
+        assert!(!is_close(0xF020));
+        assert!(!is_close(0));
     }
 }

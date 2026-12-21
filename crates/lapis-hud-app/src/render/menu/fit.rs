@@ -21,6 +21,7 @@ pub(super) fn measure(fonts: &Fonts, view: &MenuView) -> Option<f32> {
         left: inset,
         width: theme::MENU_WIDTH - 2.0 * inset,
         top: inset,
+        accent: view.accent,
     };
     contents(&mut pen, view);
     Some(pen.top + inset)

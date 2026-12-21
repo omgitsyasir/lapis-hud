@@ -4,6 +4,8 @@
 mod ffi;
 mod keys;
 
+use std::time::{Duration, Instant};
+
 use super::geometry::{bgra, placement, screen_size, toast_area, Bounds};
 use super::{PlatformEvent, Presenter, SurfaceInfo};
 use crate::hotkey::Hotkey;
@@ -11,6 +13,9 @@ use crate::log;
 use crate::menu::MenuInput;
 use crate::render::Renderer;
 use crate::stage::Frame;
+
+/// How long to wait before trying a hotkey another program holds again.
+const HOTKEY_RETRY: Duration = Duration::from_millis(2_000);
 
 /// Where what is up is shown.
 #[derive(Debug, Clone, Copy)]
@@ -27,32 +32,60 @@ pub struct WindowsPresenter {
     renderer: Renderer,
     /// Set while the window is shown. It stays where it first appeared until hidden.
     shown: Option<Target>,
+    /// The quick-menu hotkey to register; retried while another program holds it.
+    hotkey: Option<Hotkey>,
+    retry_at: Option<Instant>,
 }
 
 impl WindowsPresenter {
-    /// `hotkey` opens the quick menu. One that can't be registered is logged, and the HUD
-    /// goes on without a menu.
+    /// `hotkey` opens the quick menu. One that can't be registered is logged, and tried
+    /// again while the HUD runs, so a key another program held can come back.
     pub fn new(hotkey: Option<Hotkey>) -> Result<Self, String> {
         // Before any window, so that sizes are in real pixels.
         ffi::set_dpi_aware();
-        let mut window = ffi::Window::create()?;
-        if let Some(hotkey) = hotkey {
-            let (flags, key) = (
-                keys::modifiers(hotkey.modifiers),
-                keys::virtual_key(hotkey.key),
-            );
-            if let Err(error) = window.register_hotkey(flags, key) {
-                let label = hotkey.label();
-                log::line(&format!(
-                    "can't register the quick-menu hotkey {label}: {error}"
-                ));
-            }
-        }
-        Ok(Self {
+        let window = ffi::Window::create()?;
+        let mut presenter = Self {
             window,
             renderer: Renderer::new()?,
             shown: None,
-        })
+            hotkey,
+            retry_at: None,
+        };
+        presenter.register_hotkey(true);
+        Ok(presenter)
+    }
+
+    fn register_hotkey(&mut self, first: bool) {
+        let Some(hotkey) = self.hotkey else {
+            return;
+        };
+        if self.window.hotkey_registered() {
+            return;
+        }
+        let (flags, key) = (
+            keys::modifiers(hotkey.modifiers),
+            keys::virtual_key(hotkey.key),
+        );
+        match self.window.register_hotkey(flags, key) {
+            Ok(()) => {
+                self.retry_at = None;
+                if !first {
+                    log::line(&format!(
+                        "registered the quick-menu hotkey {}",
+                        hotkey.label()
+                    ));
+                }
+            }
+            Err(error) => {
+                if first {
+                    let label = hotkey.label();
+                    log::line(&format!(
+                        "can't register the quick-menu hotkey {label}: {error}"
+                    ));
+                }
+                self.retry_at = Some(Instant::now() + HOTKEY_RETRY);
+            }
+        }
     }
 }
 
@@ -88,6 +121,9 @@ fn events(pumped: ffi::Pumped) -> Vec<PlatformEvent> {
 
 impl Presenter for WindowsPresenter {
     fn pump(&mut self) -> Vec<PlatformEvent> {
+        if self.retry_at.is_some_and(|at| Instant::now() >= at) {
+            self.register_hotkey(false);
+        }
         events(self.window.pump())
     }
 

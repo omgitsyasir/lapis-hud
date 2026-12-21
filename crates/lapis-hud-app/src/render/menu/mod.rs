@@ -1,5 +1,6 @@
-//! The quick menu: a scrim over the whole screen and one modal-style panel in its middle,
-//! as `docs/design-tokens.md` sections 4 and 6 have it.
+//! The quick menu: a pure-black scrim over the whole screen and one OLED panel in its
+//! middle, in the game's accent: crystal gem and game title, stat tiles, unlocks, the
+//! private switch, the snapshot action and a key-cap hint.
 
 mod fit;
 mod sections;
@@ -57,6 +58,7 @@ pub(super) fn draw(
         left: inset,
         width: width - 2.0 * inset,
         top: theme::BORDER + theme::MENU_PADDING,
+        accent: view.accent,
     };
     let (button, progress, toggle) = contents(&mut pen, view);
     let height = (s(pen.top) + inset).round().min(screen_height);
@@ -70,7 +72,22 @@ pub(super) fn draw(
     let x = ((screen_width - width) / 2.0).round().max(0.0);
     let y = ((screen_height - height) / 2.0).round().max(0.0);
     let border = s(theme::BORDER).round().max(1.0);
-    let radius = s(theme::RADIUS);
+    let radius = s(theme::MENU_RADIUS);
+    // A soft shadow under the panel so it lifts off the darkened game.
+    let spread = s(10.0);
+    let drop = s(6.0);
+    for (grow, alpha) in [(spread, 0.22), (spread / 2.0, 0.28)] {
+        let shade = paint(theme::BG_CANVAS, alpha);
+        if let Some(path) = rounded_rect(
+            x - grow,
+            y - grow + drop,
+            width + 2.0 * grow,
+            height + 2.0 * grow,
+            radius + grow,
+        ) {
+            pixmap.fill_path(&path, &shade, FillRule::Winding, identity, None);
+        }
+    }
     let mut fill = |(x, y, w, h): (f32, f32, f32, f32), radius, colour| {
         if let Some(path) = rounded_rect(x, y, w, h, radius) {
             let tone = paint(colour, 1.0);
@@ -84,7 +101,7 @@ pub(super) fn draw(
         width - 2.0 * border,
         height - 2.0 * border,
     );
-    fill(inner, radius - border, theme::BG_ELEVATED);
+    fill(inner, radius - border, theme::BG_PANEL);
     let (left, top) = (x as i32, y as i32);
     let plain = PixmapPaint::default();
     pixmap.draw_pixmap(left, top, content.as_ref(), &plain, identity, None);
@@ -112,19 +129,10 @@ pub(super) fn draw(
 /// switch.
 fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>) {
     let menu = &view.menu;
-    sections::heading(pen, "Quick menu");
-    if let Some(line) = title_line(menu.title.as_deref(), menu.platform.as_deref()) {
-        sections::small(pen, &line, Weight::Regular, theme::TEXT_MUTED);
-    }
-
+    header(pen, view);
+    let progress = stat_tiles(pen, view);
     pen.advance(theme::MENU_SECTION_GAP);
-    section(pen, "Session");
-    let session = menu.session_playtime.map(playtime);
-    let session = session.unwrap_or_else(|| "Not connected".into());
-    sections::label_value_row(pen, "This session", Fetched::Known(&session));
-    let total = menu.total_playtime.clone().map(playtime);
-    let total = total.as_ref().map(String::as_str);
-    sections::label_value_row(pen, "Total playtime", total);
+
     if let Some(saves) = &menu.saves_sync {
         let (value, tone) = status_value(saves);
         let colour = match tone {
@@ -133,31 +141,10 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>
         };
         status::status_row(pen, "Saves", &clean(&value), colour);
     }
-
     pen.advance(theme::MENU_SECTION_GAP);
-    section(pen, "Achievements");
-    let progress = match &menu.progress {
-        Fetched::Known(progress) => {
-            let count = format!("{} / {}", progress.unlocked, progress.total);
-            sections::label_value_row(pen, "Progress", Fetched::Known(&count));
-            pen.advance(theme::MENU_ROW_GAP / 2.0);
-            let fraction = match progress.total {
-                0 => 0.0,
-                total => progress.unlocked.min(total) as f32 / total as f32,
-            };
-            Some(sections::progress_bar(pen, fraction))
-        }
-        Fetched::Loading => {
-            sections::label_value_row(pen, "Progress", Fetched::Loading);
-            None
-        }
-        Fetched::Unavailable => {
-            sections::label_value_row(pen, "Progress", Fetched::Unavailable);
-            None
-        }
-    };
+    sections::divider(pen);
+    pen.advance(theme::MENU_SECTION_GAP);
 
-    pen.advance(theme::MENU_ROW_GAP);
     subsection(pen, "Recent unlocks");
     if menu.recent.is_empty() {
         let none = "No unlocks yet this session";
@@ -170,7 +157,7 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>
         sections::unlock_row(pen, unlock);
     }
 
-    pen.advance(theme::MENU_ROW_GAP);
+    pen.advance(theme::MENU_SECTION_GAP);
     subsection(pen, "In progress");
     match &menu.in_progress {
         Fetched::Loading => {
@@ -189,9 +176,11 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>
             );
         }
         Fetched::Known(items) => {
-            for item in items {
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    pen.advance(theme::MENU_ROW_GAP);
+                }
                 sections::in_progress_row(pen, item);
-                pen.advance(theme::MENU_ROW_GAP);
             }
         }
     }
@@ -204,12 +193,151 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>
     let focused = view.focus == MenuItem::Snapshot;
     let button = sections::snapshot_button(pen, &menu.snapshot, focused);
     pen.advance(theme::MENU_SECTION_GAP);
-    let hint = match &view.hotkey {
-        Some(hotkey) => format!("{hotkey} or Esc to close"),
-        None => "Esc to close".into(),
-    };
-    sections::small(pen, &hint, Weight::Regular, theme::TEXT_MUTED);
+    sections::key_hint(pen, view.hotkey.as_deref());
     (button, progress, toggle)
+}
+
+/// The header: the gem and a small kicker, then the game's name (never its raw id) with the
+/// platform chip on the right.
+fn header(pen: &mut Pen, view: &MenuView) {
+    let menu = &view.menu;
+    let top = pen.top;
+    let gem_x = pen.left.round();
+    let gem_y = pen.s(top + 1.0).round();
+    sections::gem(pen, gem_x, gem_y);
+    let kicker_x = gem_x + pen.s(theme::GEM_SIZE) + pen.s(8.0);
+    let kicker_font = (Weight::SemiBold, theme::MENU_KICKER_SIZE);
+    pen.text_at(
+        "QUICK MENU",
+        kicker_font,
+        theme::TEXT_MUTED,
+        kicker_x,
+        top + 3.0,
+        theme::MENU_KICKER_LINE,
+    );
+    let platform = menu
+        .platform
+        .as_deref()
+        .map(clean)
+        .filter(|name| !name.is_empty());
+    let mut chip_width = 0.0;
+    if let Some(platform) = platform.as_deref() {
+        let label = platform.to_uppercase();
+        let label_fit = pen.fit(&label, (Weight::Medium, theme::CHIP_SIZE), pen.width);
+        chip_width = pen.width_of(&label_fit, (Weight::Medium, theme::CHIP_SIZE))
+            + 2.0 * pen.s(theme::CHIP_SIDE);
+        let chip_x = (pen.left + pen.width - chip_width).round();
+        sections::chip(
+            pen,
+            chip_x,
+            &label_fit,
+            theme::TEXT_SECONDARY,
+            theme::CHIP_HEIGHT,
+        );
+    }
+    pen.advance(theme::MENU_KICKER_LINE + 6.0);
+    let title = menu
+        .title
+        .as_deref()
+        .map(clean)
+        .filter(|name| !name.is_empty());
+    let heading = title.as_deref().unwrap_or("In game");
+    let title_font = (Weight::SemiBold, theme::MENU_HEADING_SIZE);
+    let room = (pen.width
+        - if platform.is_some() {
+            chip_width + pen.s(12.0)
+        } else {
+            0.0
+        })
+    .max(0.0);
+    let heading = pen.fit(heading, title_font, room);
+    let colour = if title.is_some() {
+        theme::TEXT_PRIMARY
+    } else {
+        theme::TEXT_SECONDARY
+    };
+    pen.text(
+        &heading,
+        title_font,
+        colour,
+        pen.left,
+        theme::MENU_HEADING_LINE,
+    );
+    pen.advance(theme::MENU_HEADING_LINE);
+}
+
+/// The three stat tiles: this session, total playtime and achievements (with its bar).
+fn stat_tiles(pen: &mut Pen, view: &MenuView) -> Option<Area> {
+    let menu = &view.menu;
+    let gap = pen.s(theme::TILE_GAP);
+    let tile_width = (pen.width - 2.0 * gap) / 3.0;
+    let xs = [
+        pen.left.round(),
+        (pen.left + tile_width + gap).round(),
+        (pen.left + 2.0 * (tile_width + gap)).round(),
+    ];
+    let widths = [
+        xs[1] - xs[0] - gap,
+        xs[2] - xs[1] - gap,
+        (pen.left + pen.width).round() - xs[2],
+    ];
+
+    let session = menu.session_playtime.map(playtime);
+    let (session_text, session_colour) = match &session {
+        Some(text) => (text.as_str(), theme::TEXT_PRIMARY),
+        None => ("Not connected", theme::TEXT_MUTED),
+    };
+    sections::stat_tile(
+        pen,
+        xs[0],
+        widths[0],
+        "Session",
+        session_text,
+        session_colour,
+        None,
+    );
+
+    let (total_text, total_colour) = match &menu.total_playtime {
+        Fetched::Known(time) => (playtime(*time), theme::TEXT_PRIMARY),
+        Fetched::Loading => (sections::LOADING.to_owned(), theme::TEXT_MUTED),
+        Fetched::Unavailable => (sections::UNAVAILABLE.to_owned(), theme::TEXT_MUTED),
+    };
+    sections::stat_tile(
+        pen,
+        xs[1],
+        widths[1],
+        "Total playtime",
+        &total_text,
+        total_colour,
+        None,
+    );
+
+    let (progress_text, progress_colour, bar) = match &menu.progress {
+        Fetched::Known(progress) => {
+            let fraction = match progress.total {
+                0 => 0.0,
+                total => progress.unlocked.min(total) as f32 / total as f32,
+            };
+            (
+                format!("{} / {}", progress.unlocked, progress.total),
+                theme::TEXT_PRIMARY,
+                Some(fraction),
+            )
+        }
+        Fetched::Loading => (sections::LOADING.to_owned(), theme::TEXT_MUTED, None),
+        Fetched::Unavailable => (sections::UNAVAILABLE.to_owned(), theme::TEXT_MUTED, None),
+    };
+    let progress_area = sections::stat_tile(
+        pen,
+        xs[2],
+        widths[2],
+        "Achievements",
+        &progress_text,
+        progress_colour,
+        bar,
+    );
+    pen.advance(theme::TILE_HEIGHT);
+    progress_area
 }
 
 /// `< 1 min`, `42 min` or `1 h 05 min`.
@@ -222,22 +350,9 @@ fn playtime(time: Duration) -> String {
     }
 }
 
-/// `title · platform` when both are known, else whichever is.
-fn title_line(title: Option<&str>, platform: Option<&str>) -> Option<String> {
-    match (title.map(clean), platform.map(clean)) {
-        (Some(title), Some(platform)) => Some(format!("{title} \u{b7} {platform}")),
-        (title, platform) => title.or(platform),
-    }
-}
-
-fn section(pen: &mut Pen, name: &str) {
-    sections::small(pen, name, Weight::SemiBold, theme::TEXT_MUTED);
-    pen.advance(theme::MENU_ROW_GAP / 2.0);
-}
-
 fn subsection(pen: &mut Pen, name: &str) {
     sections::small(pen, name, Weight::Medium, theme::TEXT_SECONDARY);
-    pen.advance(theme::MENU_ROW_GAP / 2.0);
+    pen.advance(6.0);
 }
 
 #[cfg(test)]

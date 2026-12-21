@@ -1,10 +1,12 @@
 # Quick menu
 
 A panel over the game, opened and closed with a hotkey: how this session is going and what
-can be done about it. Not entry-checked by `just docs-check`. The look follows
-[design tokens §6](../design-tokens.md#6-toasts-and-quick-menu-proposed): the scrim over the
-whole monitor, and one modal-style panel (`bg-elevated`, 1 px `border-subtle`, radius 8) in
-its middle.
+can be done about it. Not entry-checked by `just docs-check`. The look follows the launcher's
+pure-black OLED palette: a black scrim over the whole monitor and one panel (`bg-panel`, 1 px
+`border-subtle`, radius 16) in its middle, with a crystal gem in the game's accent (the same
+per-game swatch the launcher gives its Play button) beside the game's name, three stat tiles
+(`Session`, `Total playtime`, `Achievements` with its progress bar), the lists, the private
+switch, and the snapshot button.
 
 The whole panel, close hint included, always fits on the monitor. When it would be too tall,
 the recent-unlock and in-progress lists show fewer rows (at least one each); if that is not
@@ -18,6 +20,7 @@ enough, the panel is drawn at a smaller scale.
 | Esc | Closes it |
 | Up / Down (keypad too on X11) | Moves the focus between the [private switch](#the-private-switch) (above) and the snapshot button (below); no wrap. The focus is on the button each time the menu opens, and always while the switch is hidden |
 | Enter or Space | Does what the focused item does: takes a snapshot, when the engine can (see the button below), or flips the private switch. Holding it does it once: key auto-repeat is ignored, so release and press it again for another. A key already held when the menu opens does nothing until pressed again |
+| Alt+F4 (Windows) | Closes the menu and hands the same close command to the window that was in front when the menu opened, so the game closes as if the menu had never been there. The HUD window itself is never closed by it |
 
 Switching to another window (Windows), a lost connection and the end of the run close it too.
 If the menu can't be drawn three times in a row it closes and toasts resume; the log says
@@ -37,7 +40,7 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 
 | Value | Where it comes from |
 | :--- | :--- |
-| Title | `gameName` from [`sessionInfo`](ipc.md#sessioninfo), else the game's id from the answer to `hello`; then ` · ` and the game's `platform` from the answer to `hello` when the engine sent one (IPC 1.1). Either alone when only one is known |
+| Title | `gameName` from [`sessionInfo`](ipc.md#sessioninfo). The raw game id from the answer to `hello` is never shown in its place: before the engine answers (or when it has no name) the heading reads `In game`. The game's `platform` from the answer to `hello` (IPC 1.1) is a chip at the top right when the engine sent one |
 | This session | `playtimeSeconds` from `sessionInfo`; before its first answer, the HUD's own clock since its first successful `hello` in this run (a reconnect does not restart it). In whole minutes (`< 1 min`, `42 min`, `1 h 05 min`); `Not connected` before the first connection |
 | Total playtime | `totalPlaytimeSeconds` from `sessionInfo`, in whole minutes |
 | Progress (unlocked / total, with a bar) | `unlocked` and `total` from [`achievementSummary`](ipc.md#achievementsummary) |
@@ -45,7 +48,7 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 | In progress | `inProgress` from `achievementSummary`; `Nothing in progress` when empty |
 | Play privately (this session) | The run attribute `private`, from `attributes` in `sessionInfo`, [`runAttributesChanged`](ipc.md#runattributeschanged) or the answer to [`setRunAttribute`](ipc.md#setrunattribute); only `"true"` is on. Shown only from IPC 1.3 (see [the private switch](#the-private-switch)) |
 | Take snapshot | [`takeSnapshot`](ipc.md#takesnapshot), on Enter (see below) |
-| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, in the Session section under Total playtime: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one on a change; since IPC 1.3 it also tells the current state right after the connection when it is syncing, error or offline, so the row can show from the start), and kept through reconnects. Since IPC 1.3 (0.5.0) it is cleared, and the row hidden, right after connecting when the engine's answer to the HUD's own `sessionInfo` after `hello` arrives with no saves notice before it: the state is settled ([where arrival ends](ipc.md#connection-lifecycle)). The value is cleaned and shortened with an ellipsis to fit beside its label |
+| Saves | The latest [`syncStateChanged`](ipc.md#syncstatechanged) for the `saves` dataset this run, as a row under the stat tiles: `Syncing…` / `Syncing to <remote>…`, `Synced` / `Synced to <remote>`, `Error` / `Error: <code>` (in the error colour), `Offline` / `Offline (<remote>)`. Shown only once such a notice has arrived (the engine sends one on a change; since IPC 1.3 it also tells the current state right after the connection when it is syncing, error or offline, so the row can show from the start), and kept through reconnects. Since IPC 1.3 (0.5.0) it is cleared, and the row hidden, right after connecting when the engine's answer to the HUD's own `sessionInfo` after `hello` arrives with no saves notice before it: the state is settled ([where arrival ends](ipc.md#connection-lifecycle)). The value is cleaned and shortened with an ellipsis to fit beside its label |
 
 An engine-fed value is drawn as `…` while it is being asked for for the first time on this
 connection, and as `Unavailable` when it can't be had: no engine (`--demo`), an engine before

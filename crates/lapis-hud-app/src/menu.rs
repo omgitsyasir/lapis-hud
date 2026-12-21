@@ -9,6 +9,7 @@ use lapis_hud_ipc::{
 };
 
 use crate::hotkey::{default_hotkey, Setting};
+use crate::render::theme;
 
 /// What the user did to the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct MenuView {
     pub hotkey: Option<String>,
     /// The focused item: always [`MenuItem::Snapshot`] while the switch is hidden.
     pub focus: MenuItem,
+    /// The game's accent, as the launcher colours its Play button.
+    pub accent: theme::Rgb,
 }
 
 #[derive(Debug)]
@@ -200,10 +203,12 @@ impl MenuController {
         };
         menu.session_playtime = menu.session_playtime.map(whole_minutes);
         menu.total_playtime = menu.total_playtime.clone().map(whole_minutes);
+        let accent = theme::accent_for(menu.id.as_deref(), menu.title.as_deref());
         Some(MenuView {
             menu,
             hotkey: self.hotkey_label.clone(),
             focus,
+            accent,
         })
     }
 }

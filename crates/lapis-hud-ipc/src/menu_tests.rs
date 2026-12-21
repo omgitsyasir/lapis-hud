@@ -86,7 +86,9 @@ fn without_a_source_engine_fields_are_unavailable() {
         hud.apply(unlock(&format!("a{n}")), secs(11 + n));
     }
     let menu = QuickMenu::build(&hud, &answers, secs(100));
-    assert_eq!(menu.title.as_deref(), Some("game-1"));
+    assert_eq!(menu.id.as_deref(), Some("game-1"));
+    // The raw id is never shown in place of the game's name.
+    assert_eq!(menu.title, None);
     assert_eq!(menu.platform, None);
     assert_eq!(menu.session_playtime, Some(secs(90)));
     assert_eq!(menu.total_playtime, Fetched::Unavailable);
@@ -127,6 +129,7 @@ fn values_load_while_connected_then_are_known() {
         in_progress: in_progress.clone(),
     }));
     let menu = QuickMenu::build(&hud, &answers, secs(20));
+    assert_eq!(menu.id.as_deref(), Some("game-1"));
     assert_eq!(menu.title.as_deref(), Some("A Game"));
     assert_eq!(menu.session_playtime, Some(secs(600)));
     assert_eq!(menu.total_playtime, Fetched::Known(secs(36_000)));

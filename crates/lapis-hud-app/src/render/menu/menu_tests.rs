@@ -11,7 +11,8 @@ const SCREEN: (u32, u32) = (1280, 720);
 fn view(snapshot: SnapshotState) -> MenuView {
     MenuView {
         menu: QuickMenu {
-            title: Some("game-1".into()),
+            id: Some("game-1".into()),
+            title: Some("Test Game".into()),
             platform: None,
             session_playtime: Some(std::time::Duration::from_secs(3_900)),
             total_playtime: Fetched::Unavailable,
@@ -24,6 +25,7 @@ fn view(snapshot: SnapshotState) -> MenuView {
         },
         hotkey: Some("Ctrl+Shift+L".into()),
         focus: MenuItem::Snapshot,
+        accent: theme::ACCENT,
     }
 }
 
@@ -73,7 +75,7 @@ fn the_panel_is_centred_with_its_tokens() {
     for scale in [1.0, 1.5] {
         let drawn = drawn(&view(SnapshotState::Unavailable), scale);
         let panel = drawn.panel;
-        assert_eq!(panel.width, (480.0 * scale).round() as u32);
+        assert_eq!(panel.width, (theme::MENU_WIDTH * scale).round() as u32);
         let left = panel.x;
         let right = SCREEN.0 as i32 - (panel.x + panel.width as i32);
         assert!(left.abs_diff(right) <= 1, "{left} {right}");
@@ -85,7 +87,7 @@ fn the_panel_is_centred_with_its_tokens() {
         let border = colour(&drawn.pixmap, panel.x, middle);
         assert_eq!(border, solid(theme::BORDER_SUBTLE), "scale {scale}");
         let inside = colour(&drawn.pixmap, panel.x + (5.0 * scale) as i32, middle);
-        assert_eq!(inside, solid(theme::BG_ELEVATED), "scale {scale}");
+        assert_eq!(inside, solid(theme::BG_PANEL), "scale {scale}");
     }
 }
 
@@ -291,12 +293,21 @@ fn loading_values_and_a_platform_still_fit() {
 }
 
 #[test]
-fn the_title_line_joins_title_and_platform() {
+fn a_game_accent_paints_the_progress_bar_and_a_missing_title_still_draws() {
+    let mut view = view(SnapshotState::Ready);
+    view.accent = theme::Rgb(0x10, 0xb9, 0x81);
+    view.menu.title = None;
+    view.menu.platform = Some("steam".into());
+    view.menu.progress = Fetched::Known(Progress {
+        unlocked: 1,
+        total: 4,
+    });
+    let drawn = drawn(&view, 1.0);
+    let bar = drawn.progress.unwrap();
+    let y = bar.y + bar.height as i32 / 2;
     assert_eq!(
-        title_line(Some("Game"), Some("steam")).as_deref(),
-        Some("Game \u{b7} steam")
+        colour(&drawn.pixmap, bar.x + 4, y),
+        solid(theme::Rgb(0x10, 0xb9, 0x81))
     );
-    assert_eq!(title_line(None, Some("steam")).as_deref(), Some("steam"));
-    assert_eq!(title_line(Some("Game"), None).as_deref(), Some("Game"));
-    assert_eq!(title_line(None, None), None);
+    assert_eq!(inside_button(&drawn), solid(theme::Rgb(0x10, 0xb9, 0x81)));
 }

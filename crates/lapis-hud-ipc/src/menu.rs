@@ -203,7 +203,10 @@ pub struct Progress {
 /// The menu's contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickMenu {
-    /// The game's name, else its id. `None` before the first connection.
+    /// The connected run's game id, `None` before the first connection.
+    pub id: Option<String>,
+    /// The game's name as the engine knows it. `None` before the engine answers: the raw
+    /// game id is never shown in its place.
     pub title: Option<String>,
     /// The game's own platform, as the engine said in its `hello` answer.
     pub platform: Option<String>,
@@ -247,7 +250,10 @@ impl QuickMenu {
         let in_progress = summary.map(|summary| &summary.in_progress);
         let failed = (answers.session_failed, answers.summary_failed);
         Self {
-            title: session.and_then(|info| info.game_name.clone()).or(game_id),
+            id: game_id,
+            title: session
+                .and_then(|info| info.game_name.clone())
+                .filter(|name| !name.trim().is_empty()),
             platform,
             session_playtime: match session {
                 Some(info) => Some(info.playtime),

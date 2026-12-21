@@ -213,6 +213,11 @@ impl Window {
             ShowWindow(self.handle, SW_HIDE);
         }
     }
+
+    /// Whether the quick-menu hotkey is registered right now.
+    pub(in crate::present::windows) fn hotkey_registered(&self) -> bool {
+        self.hotkey
+    }
 }
 
 impl Drop for Window {

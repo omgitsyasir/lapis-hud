@@ -47,19 +47,20 @@ pub(super) fn private_row(pen: &mut Pen, switch: &PrivateSwitch, focused: bool) 
     let label = pen.fit(PRIVATE_LABEL, BODY, room);
     pen.text(&label, BODY, theme::TEXT_PRIMARY, pen.left, line);
 
+    let accent = pen.accent;
     let tone = |colour: Rgb| match enabled {
         true => colour,
-        false => mix(colour, theme::BG_ELEVATED, theme::DISABLED_ALPHA),
+        false => mix(colour, theme::BG_PANEL, theme::DISABLED_ALPHA),
     };
     let (track, border, thumb) = match on {
-        true => (theme::ACCENT, theme::ACCENT, theme::ACCENT_FG),
+        true => (accent, accent, theme::ACCENT_FG),
         false => (theme::BG_ACTIVE, theme::BORDER_STRONG, theme::TEXT_PRIMARY),
     };
     let place = (x, y, width, height);
     let radius = height / 2.0;
     if focused {
         // Dimmed with the rest when the switch can't be flipped.
-        focus_ring(pen, place, radius, tone(theme::ACCENT));
+        focus_ring(pen, place, radius, tone(accent));
     }
     pen.fill(place, radius, tone(track));
     let border_line = pen.s(theme::BORDER).round().max(1.0);

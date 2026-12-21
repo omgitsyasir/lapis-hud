@@ -11,7 +11,8 @@ const LONGEST_REMOTE: usize = 128;
 fn view(saves_sync: Option<SavesSync>) -> MenuView {
     MenuView {
         menu: QuickMenu {
-            title: Some("game-1".into()),
+            id: Some("game-1".into()),
+            title: Some("Test Game".into()),
             platform: None,
             session_playtime: Some(std::time::Duration::from_secs(60)),
             total_playtime: Fetched::Unavailable,
@@ -24,6 +25,7 @@ fn view(saves_sync: Option<SavesSync>) -> MenuView {
         },
         hotkey: None,
         focus: MenuItem::Snapshot,
+        accent: theme::ACCENT,
     }
 }
 
