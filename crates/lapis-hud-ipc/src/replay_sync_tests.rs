@@ -65,13 +65,14 @@ async fn sync_state_on_arrival_plays_against_the_real_client() {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Example Game".into()),
+        game_icon_path: None,
         attributes: Some(crate::RunAttributes::default()),
     };
     // The arrival notices come before the answer to the next request, which ends them.
     assert_eq!(
         on_arrival().await,
         [
-            connected(Some("steam"), Some(3)),
+            connected(Some("steam"), Some(4)),
             update(SyncState::Offline, SyncDataset::Playtime, None),
             update(
                 SyncState::Error,

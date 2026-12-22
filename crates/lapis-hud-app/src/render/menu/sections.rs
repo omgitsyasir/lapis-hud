@@ -65,7 +65,7 @@ impl Pen<'_> {
             .stroke_path(&path, &tone, &stroke, identity, None);
     }
 
-    /// Draws `text` at physical `x` in the line of logical height `line` at physical `top`.
+    /// Draws `text` at physical `x` in the line of logical height `line` at logical `top`.
     pub(super) fn text_at(
         &mut self,
         text: &str,
@@ -145,8 +145,28 @@ fn polygon(pixmap: &mut Pixmap, points: &[(f32, f32)], colour: Rgb, alpha: f32) 
     }
 }
 
+/// The header mark at physical `(x, y)` in a `MENU_HEADER_ICON` square: the game's own icon
+/// (rounded) when `path` loads, else the crystal gem centered in the same square.
+pub(super) fn header_mark(pen: &mut Pen, path: Option<&std::path::Path>, x: f32, y: f32) {
+    let side = pen.s(theme::MENU_HEADER_ICON).round().max(1.0);
+    if let Some(picture) = path.and_then(|path| icon::load(path, side as u32, pen.s(8.0))) {
+        let plain = PixmapPaint::default();
+        let identity = Transform::identity();
+        let at = (x as i32, y as i32);
+        pen.pixmap
+            .draw_pixmap(at.0, at.1, picture.as_ref(), &plain, identity, None);
+        return;
+    }
+    let gem_size = pen.s(theme::GEM_SIZE);
+    gem(
+        pen,
+        x + (side - gem_size) / 2.0,
+        y + (side - gem_size) / 2.0,
+    );
+}
+
 /// The crystal gem in the game's accent, with a faint glow: the HUD's mark.
-pub(super) fn gem(pen: &mut Pen, x: f32, y: f32) {
+fn gem(pen: &mut Pen, x: f32, y: f32) {
     let size = pen.s(theme::GEM_SIZE);
     let accent = pen.accent;
     let white = Rgb(255, 255, 255);
@@ -423,7 +443,9 @@ pub(super) fn snapshot_button(pen: &mut Pen, state: &SnapshotState, focused: boo
 /// The close hint: key caps for the hotkey (when there is one) and Esc.
 pub(super) fn key_hint(pen: &mut Pen, hotkey: Option<&str>) {
     let top = pen.top;
-    let y = pen.s(top + (theme::CHIP_HEIGHT - theme::MENU_LABEL_SIZE) / 2.0 - 1.0);
+    // Logical, like `text_at` expects: scaling here too drew the words far below the panel
+    // at non-100% DPI scales.
+    let y = top + (theme::CHIP_HEIGHT - theme::MENU_LABEL_SIZE) / 2.0 - 1.0;
     let mut x = pen.left.round();
     let gap = pen.s(6.0);
     let mut part = |pen: &mut Pen, text: &str, cap: bool| {

@@ -7,6 +7,7 @@
 //!
 //! [`QuickMenuSource`]: crate::QuickMenuSource
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::attributes::RunAttributes;
@@ -208,6 +209,8 @@ pub struct QuickMenu {
     /// The game's name as the engine knows it. `None` before the engine answers: the raw
     /// game id is never shown in its place.
     pub title: Option<String>,
+    /// The game's cached icon image, when the engine sent one with `sessionInfo`.
+    pub game_icon_path: Option<PathBuf>,
     /// The game's own platform, as the engine said in its `hello` answer.
     pub platform: Option<String>,
     /// None before the first connection.
@@ -254,6 +257,7 @@ impl QuickMenu {
             title: session
                 .and_then(|info| info.game_name.clone())
                 .filter(|name| !name.trim().is_empty()),
+            game_icon_path: session.and_then(|info| info.game_icon_path.clone()),
             platform,
             session_playtime: match session {
                 Some(info) => Some(info.playtime),

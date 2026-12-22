@@ -184,6 +184,7 @@ fn values_load_then_show_in_whole_minutes() {
         playtime: secs(119),
         total_playtime: secs(3_659),
         game_name: None,
+        game_icon_path: None,
         attributes: None,
     }));
     let view = menu.view(&hud, secs(10)).unwrap().menu;

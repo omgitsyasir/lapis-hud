@@ -222,6 +222,7 @@ fn the_boundary_answer_fills_the_menu_before_it_opens() {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Example Game".into()),
+        game_icon_path: None,
         attributes: Some([("private", "true")].into_iter().collect()),
     };
     let info = answered(lapis_hud_ipc::MenuAnswer::SessionInfo(info));

@@ -17,12 +17,13 @@ async fn set_run_attribute_plays_against_the_real_client() {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Example Game".into()),
+        game_icon_path: None,
         attributes: Some(private.clone()),
     };
     assert_eq!(
         events,
         [
-            connected(Some("steam"), Some(3)),
+            connected(Some("steam"), Some(4)),
             ClientEvent::ArrivalEnded,
             boundary_events()[1].clone(),
             answered(MenuAnswer::RunAttributes(private.clone())),
@@ -41,7 +42,7 @@ async fn the_attributes_notification_plays_against_the_real_client() {
     assert_eq!(
         events,
         [
-            connected(Some("steam"), Some(3)),
+            connected(Some("steam"), Some(4)),
             ClientEvent::RunAttributesChanged(attributes(&[("private", "true")])),
         ]
     );
@@ -69,7 +70,7 @@ async fn the_engines_invalid_attribute_refusal_reaches_the_menu() {
     let mut server = run.engine.accept().await;
     server.read_hello().await;
     server.send(&expect(0)).await;
-    assert_eq!(run.next().await, connected(Some("steam"), Some(3)));
+    assert_eq!(run.next().await, connected(Some("steam"), Some(4)));
     server.read_boundary().await;
     server.answer(1, boundary_result()).await;
     assert_eq!([run.next().await, run.next().await], boundary_events());

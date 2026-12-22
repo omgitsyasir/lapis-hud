@@ -133,6 +133,7 @@ fn boundary_events() -> [ClientEvent; 2] {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Half-Life".into()),
+        game_icon_path: None,
         attributes: Some(crate::RunAttributes::default()),
     };
     [
@@ -196,6 +197,7 @@ async fn session_info_is_answered_in_full() {
         playtime: Duration::from_secs(754),
         total_playtime: Duration::from_secs(36_754),
         game_name: Some("Half-Life".into()),
+        game_icon_path: None,
         attributes: Some(crate::RunAttributes::default()),
     };
     assert_eq!(events[1], ClientEvent::ArrivalEnded);

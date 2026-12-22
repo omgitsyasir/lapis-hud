@@ -52,6 +52,7 @@ fn info(attributes: RunAttributes) -> MenuAnswer {
         playtime: ZERO,
         total_playtime: ZERO,
         game_name: None,
+        game_icon_path: None,
         attributes: Some(attributes),
     })
 }

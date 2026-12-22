@@ -3,8 +3,9 @@
 A panel over the game, opened and closed with a hotkey: how this session is going and what
 can be done about it. Not entry-checked by `just docs-check`. The look follows the launcher's
 pure-black OLED palette: a black scrim over the whole monitor and one panel (`bg-panel`, 1 px
-`border-subtle`, radius 16) in its middle, with a crystal gem in the game's accent (the same
-per-game swatch the launcher gives its Play button) beside the game's name, three stat tiles
+`border-subtle`, radius 16) in its middle, with the game's icon (a rounded square; the crystal
+gem in the game's accent when the engine has no cached icon) beside the kicker and the game's
+name, three stat tiles
 (`Session`, `Total playtime`, `Achievements` with its progress bar), the lists, the private
 switch, and the snapshot button.
 
@@ -20,18 +21,18 @@ enough, the panel is drawn at a smaller scale.
 | Esc | Closes it |
 | Up / Down (keypad too on X11) | Moves the focus between the [private switch](#the-private-switch) (above) and the snapshot button (below); no wrap. The focus is on the button each time the menu opens, and always while the switch is hidden |
 | Enter or Space | Does what the focused item does: takes a snapshot, when the engine can (see the button below), or flips the private switch. Holding it does it once: key auto-repeat is ignored, so release and press it again for another. A key already held when the menu opens does nothing until pressed again |
-| Alt+F4 (Windows) | Closes the menu and hands the same close command to the window that was in front when the menu opened, so the game closes as if the menu had never been there. The HUD window itself is never closed by it |
+| Alt+F4 (Windows) | Goes straight to the game: the menu never takes the focus, so the game closes as usual. The HUD window itself is never closed by it |
 
 Switching to another window (Windows), a lost connection and the end of the run close it too.
 If the menu can't be drawn three times in a row it closes and toasts resume; the log says
 `can't draw the quick menu, closing it: <error>`.
 
 The menu takes the keyboard and the mouse only while it is open, and stops taking them when it
-closes. On Windows the window that was in front when it opened is brought back only if the menu
-is still in front: if the user switched elsewhere, focus stays where they put it. On X11 the
-input focus never moves, so keys go back to whichever window has it. See
-[platform.md](platform.md#never-taking-focus). Clicks on it are swallowed: there is no mouse
-control yet (TODO).
+closes. The input focus never moves on either platform: on Windows the game stays in front (so
+it never minimizes) while the menu swallows clicks without activating itself and takes Esc,
+Enter, Space, Up and Down as temporary global hotkeys; on X11 the keyboard is actively grabbed
+and the input focus is never set. See [platform.md](platform.md#never-taking-focus). Clicks on
+it are swallowed: there is no mouse control yet (TODO).
 
 While it is open, toasts are not drawn and their time stands still, as while the game is
 suspended; new unlocks show in the menu's list and get their toast once it closes.
@@ -40,6 +41,7 @@ suspended; new unlocks show in the menu's list and get their toast once it close
 
 | Value | Where it comes from |
 | :--- | :--- |
+| Icon | `gameIconPath` from [`sessionInfo`](ipc.md#sessioninfo): the game's cached icon file drawn as a rounded square at the left of the header, with the kicker and title aligned on a shared edge beside it. The crystal gem in the game's accent when the engine sent no path or the file can't be read |
 | Title | `gameName` from [`sessionInfo`](ipc.md#sessioninfo). The raw game id from the answer to `hello` is never shown in its place: before the engine answers (or when it has no name) the heading reads `In game`. The game's `platform` from the answer to `hello` (IPC 1.1) is a chip at the top right when the engine sent one |
 | This session | `playtimeSeconds` from `sessionInfo`; before its first answer, the HUD's own clock since its first successful `hello` in this run (a reconnect does not restart it). In whole minutes (`< 1 min`, `42 min`, `1 h 05 min`); `Not connected` before the first connection |
 | Total playtime | `totalPlaytimeSeconds` from `sessionInfo`, in whole minutes |

@@ -197,22 +197,24 @@ fn contents(pen: &mut Pen, view: &MenuView) -> (Area, Option<Area>, Option<Area>
     (button, progress, toggle)
 }
 
-/// The header: the gem and a small kicker, then the game's name (never its raw id) with the
-/// platform chip on the right.
+/// The header: the game's icon and the kicker over the game's name (never its raw id), all
+/// left-aligned on a shared text edge, with the platform chip on the right.
 fn header(pen: &mut Pen, view: &MenuView) {
     let menu = &view.menu;
     let top = pen.top;
-    let gem_x = pen.left.round();
-    let gem_y = pen.s(top + 1.0).round();
-    sections::gem(pen, gem_x, gem_y);
-    let kicker_x = gem_x + pen.s(theme::GEM_SIZE) + pen.s(8.0);
+    let icon_x = pen.left.round();
+    let icon_y = pen
+        .s(top + (theme::MENU_HEADER_HEIGHT - theme::MENU_HEADER_ICON) / 2.0)
+        .round();
+    sections::header_mark(pen, menu.game_icon_path.as_deref(), icon_x, icon_y);
+    let text_x = icon_x + pen.s(theme::MENU_HEADER_ICON) + pen.s(12.0);
     let kicker_font = (Weight::SemiBold, theme::MENU_KICKER_SIZE);
     pen.text_at(
         "QUICK MENU",
         kicker_font,
         theme::TEXT_MUTED,
-        kicker_x,
-        top + 3.0,
+        text_x,
+        top + 2.0,
         theme::MENU_KICKER_LINE,
     );
     let platform = menu
@@ -223,7 +225,8 @@ fn header(pen: &mut Pen, view: &MenuView) {
     let mut chip_width = 0.0;
     if let Some(platform) = platform.as_deref() {
         let label = platform.to_uppercase();
-        let label_fit = pen.fit(&label, (Weight::Medium, theme::CHIP_SIZE), pen.width);
+        let available = (pen.left + pen.width - text_x).max(0.0);
+        let label_fit = pen.fit(&label, (Weight::Medium, theme::CHIP_SIZE), available);
         chip_width = pen.width_of(&label_fit, (Weight::Medium, theme::CHIP_SIZE))
             + 2.0 * pen.s(theme::CHIP_SIDE);
         let chip_x = (pen.left + pen.width - chip_width).round();
@@ -232,10 +235,9 @@ fn header(pen: &mut Pen, view: &MenuView) {
             chip_x,
             &label_fit,
             theme::TEXT_SECONDARY,
-            theme::CHIP_HEIGHT,
+            theme::MENU_HEADER_HEIGHT,
         );
     }
-    pen.advance(theme::MENU_KICKER_LINE + 6.0);
     let title = menu
         .title
         .as_deref()
@@ -243,7 +245,9 @@ fn header(pen: &mut Pen, view: &MenuView) {
         .filter(|name| !name.is_empty());
     let heading = title.as_deref().unwrap_or("In game");
     let title_font = (Weight::SemiBold, theme::MENU_HEADING_SIZE);
-    let room = (pen.width
+    let title_top = top + theme::MENU_KICKER_LINE + 6.0;
+    let room = (pen.left + pen.width
+        - text_x
         - if platform.is_some() {
             chip_width + pen.s(12.0)
         } else {
@@ -256,14 +260,15 @@ fn header(pen: &mut Pen, view: &MenuView) {
     } else {
         theme::TEXT_SECONDARY
     };
-    pen.text(
+    pen.text_at(
         &heading,
         title_font,
         colour,
-        pen.left,
+        text_x,
+        title_top,
         theme::MENU_HEADING_LINE,
     );
-    pen.advance(theme::MENU_HEADING_LINE);
+    pen.advance(theme::MENU_HEADER_HEIGHT);
 }
 
 /// The three stat tiles: this session, total playtime and achievements (with its bar).

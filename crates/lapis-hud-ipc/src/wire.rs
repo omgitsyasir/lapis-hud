@@ -220,6 +220,10 @@ fn notification(message: &Map<String, Value>) -> Incoming {
                 Err(_) => return Incoming::Ignored,
             }
         }
+        // IPC 1.4 friend notices are not shown by the HUD.
+        NotificationMethod::FriendPresenceChanged | NotificationMethod::FriendRequestReceived => {
+            return Incoming::Ignored;
+        }
     };
     Incoming::Notification(told)
 }

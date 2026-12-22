@@ -10,7 +10,7 @@ The trait is `Presenter` in `crates/lapis-hud-app/src/present/mod.rs`:
 | `surface_info()` | `SurfaceInfo { scale, reduced_motion }`: physical pixels per logical one, and whether the user turned animations off |
 | `present(frame)` | Shows a non-empty frame, or returns an error string |
 | `hide()` | Takes the window off screen, and leaves it non-interactive as `set_interactive(false)` does |
-| `set_interactive(bool)` | `true` makes the window take clicks and keys and brings it forward, only once the quick menu is on screen; `false` makes it click-through and non-activating again; on Windows it gives the front back to the window that had it if ours is still in front, and X11 never moves focus. An error on `true` closes the menu |
+| `set_interactive(bool)` | `true` makes the window take clicks and the menu keys, only once the quick menu is on screen; `false` makes it click-through again. The focus never moves: on Windows the window stays non-activating and grabs the menu keys as temporary hotkeys; X11 actively grabs the keyboard without setting focus. An error on `true` closes the menu |
 
 `PlatformEvent::SessionEnd` (the user logs off or shuts down) makes the HUD exit 0;
 `PlatformEvent::Lost` (the desktop can't be reached) makes it exit 1 with `the display is gone`;
@@ -44,14 +44,14 @@ resume. The loop is
   on): `can't tell which monitor to use`, `can't create a device context (error <n>)`,
   `can't update the window (error <n>)`. A hotkey that can't be registered is logged as
   `can't register the quick-menu hotkey <keys>: can't register the quick-menu hotkey (error <n>)`
-  and the HUD runs without a menu. Opening the menu: `Windows refused to bring the quick menu
-  forward` closes it again.
+  and the HUD runs without a menu. Opening the menu: `can't capture the quick-menu keys (error
+  <n>)` closes it again.
 - **Events:** `SessionEnd` on `WM_ENDSESSION` (after answering `WM_QUERYENDSESSION` with yes).
-  `Menu(Toggle)` once per `WM_HOTKEY` (presses within one poll are not merged); while the menu has the input, `Menu(Dismiss)` on Esc or on
-  `WM_ACTIVATE` with `WA_INACTIVE` (the user switched away), and `Menu(Activate)` on Enter. Esc
-  and Enter count only on a new press (`WM_KEYDOWN` with bit 30 of `lParam` clear): auto-repeat
-  is ignored. The hotkey is registered with `MOD_NOREPEAT`, so holding it is one press.
-  Never `Lost`.
+  `Menu(Toggle)` once per `WM_HOTKEY` (presses within one poll are not merged). While the menu
+  has the input, Esc/Enter/Space/Up/Down arrive as `WM_HOTKEY` too (temporary hotkeys) and map
+  to `Menu(Dismiss | Activate | Previous | Next)`; a changed foreground window (the user
+  switched away) gives `Menu(Dismiss)`. The hotkey and menu keys are registered with
+  `MOD_NOREPEAT`, so holding one is a single press. Never `Lost`.
 - **Example:**
 
   ```text
@@ -59,15 +59,16 @@ resume. The loop is
   ```
 
 - **Notes:** Extended styles `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE |
-  WS_EX_TOOLWINDOW | WS_EX_TOPMOST` on a `WS_POPUP`; `WM_NCHITTEST` answers `HTTRANSPARENT`
-  and `WM_MOUSEACTIVATE` answers `MA_NOACTIVATE`; shown only with `SW_SHOWNOACTIVATE` and
-  `SWP_NOACTIVATE`. The hotkey is registered with `RegisterHotKey` (`MOD_NOREPEAT`). While the
-  quick menu is open, and only then, `WS_EX_TRANSPARENT` and `WS_EX_NOACTIVATE` are removed,
-  `WM_NCHITTEST` answers `HTCLIENT`, `WM_MOUSEACTIVATE` answers `MA_ACTIVATE`, and
-  `SetForegroundWindow` brings the window forward (allowed because the process just received
-  the hotkey). On close the styles come back and `SetForegroundWindow` gives the front back to
-  the window that had it, if ours is still in front. Nothing calls `SetFocus` or
-  `SetActiveWindow`. All `unsafe` is in the one audited module tree
+  WS_EX_TOOLWINDOW | WS_EX_TOPMOST` on a `WS_POPUP`; the window class cursor is the arrow
+  (`IDC_ARROW`); `WM_MOUSEACTIVATE` always answers `MA_NOACTIVATE`; shown only with
+  `SW_SHOWNOACTIVATE` and `SWP_NOACTIVATE`. The hotkey is registered with `RegisterHotKey`
+  (`MOD_NOREPEAT`). While the quick menu is open, and only then, `WS_EX_TRANSPARENT` is removed
+  (clicks hit the window and are swallowed), `WM_NCHITTEST` answers `HTCLIENT`, Esc, Enter,
+  Space, Up and Down are registered as temporary `RegisterHotKey` hotkeys (`MOD_NOREPEAT`) and
+  unregistered on close, and the window is kept topmost with `SWP_NOACTIVATE`. The foreground
+  window is only read (to notice switching away); nothing calls `SetForegroundWindow`,
+  `SetFocus` or `SetActiveWindow`, so the game never loses focus or minimizes. All `unsafe` is
+  in the one audited module tree
   `crates/lapis-hud-app/src/present/windows/ffi/` (`mod.rs`, `input.rs`, `monitor.rs`); the
   rest is `present/windows/mod.rs` and `keys.rs`, which also tells auto-repeat.
 

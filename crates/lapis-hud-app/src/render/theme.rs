@@ -93,7 +93,11 @@ pub const MENU_HEADING_SIZE: f32 = 22.0;
 pub const MENU_HEADING_LINE: f32 = 30.0;
 pub const MENU_KICKER_SIZE: f32 = 11.0;
 pub const MENU_KICKER_LINE: f32 = 16.0;
-/// The crystal gem beside the kicker.
+/// The game icon (or the crystal gem when there is none) at the left of the header, and the
+/// full header block height the kicker and title share beside it.
+pub const MENU_HEADER_ICON: f32 = 36.0;
+pub const MENU_HEADER_HEIGHT: f32 = 52.0;
+/// The crystal gem shown in the header when the game has no icon.
 pub const GEM_SIZE: f32 = 20.0;
 pub const MENU_SECTION_GAP: f32 = 16.0;
 pub const MENU_LABEL_SIZE: f32 = 12.0;

@@ -145,8 +145,11 @@ retry rules are in `reconnect.rs`.
 - **Params:** None: always sent as `"params":{}`. `id` from 1, counting up per connection.
 - **Result:** `SessionInfoResult`: `startedAt`, `playtimeSeconds`, `totalPlaytimeSeconds` and
   optional `gameName` (empty counts as absent). The quick menu shows `playtimeSeconds` as
-  "This session", `totalPlaytimeSeconds` as "Total playtime" and `gameName` as its title. A
-  result of another shape is `Unexpected`. Since 0.5.0 `attributes` (IPC 1.3: the run's
+  "This session", `totalPlaytimeSeconds` as "Total playtime" and `gameName` as its title.
+  Optional `gameIconPath` (since HUD 0.6.0-beta.2 / engines from `lapis-core`
+  `gpui-v0.1.5-gpui.1`; empty counts as absent) is the absolute path of the game's cached icon
+  file; the quick menu draws it as the header icon and falls back to the crystal gem when it
+  is absent or unreadable. A result of another shape is `Unexpected`. Since 0.5.0 `attributes` (IPC 1.3: the run's
   attributes, an object of strings, `{}` when none) is read from
   `SessionInfoResult::attributes` as `RunAttributes` into `SessionInfo::attributes`: it sets
   the private switch. Absent or `null` (an engine before IPC 1.3) it is `None`, and the switch

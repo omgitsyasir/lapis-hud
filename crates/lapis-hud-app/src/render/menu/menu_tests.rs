@@ -13,6 +13,7 @@ fn view(snapshot: SnapshotState) -> MenuView {
         menu: QuickMenu {
             id: Some("game-1".into()),
             title: Some("Test Game".into()),
+            game_icon_path: None,
             platform: None,
             session_playtime: Some(std::time::Duration::from_secs(3_900)),
             total_playtime: Fetched::Unavailable,
@@ -150,6 +151,32 @@ fn a_frame_with_a_menu_is_not_drawn_as_toasts() {
     assert!(renderer
         .render_menu(&Frame::default(), 1.0, SCREEN)
         .is_none());
+}
+
+#[test]
+fn a_game_icon_replaces_the_gem_in_the_header() {
+    let icon = crate::demo::Icon::create().unwrap();
+    let fonts = Fonts::new().unwrap();
+    let plain = draw(&fonts, &view(SnapshotState::Unavailable), 1.0, SCREEN).unwrap();
+    let mut with_icon = view(SnapshotState::Unavailable);
+    with_icon.menu.game_icon_path = Some(icon.path().to_path_buf());
+    let icon_drawn = draw(&fonts, &with_icon, 1.0, SCREEN).unwrap();
+    let inset = (theme::BORDER + theme::MENU_PADDING) as i32;
+    let at = |drawn: &Drawn| {
+        colour(
+            &drawn.pixmap,
+            drawn.panel.x + inset + (theme::MENU_HEADER_ICON / 2.0) as i32,
+            drawn.panel.y + inset + (theme::MENU_HEADER_HEIGHT / 2.0) as i32,
+        )
+    };
+    let (gem, picture) = (at(&plain), at(&icon_drawn));
+    assert_ne!(gem, picture);
+    assert_eq!(picture.3, 255, "{picture:?}");
+    // A path that does not load falls back to the gem.
+    let mut missing = view(SnapshotState::Unavailable);
+    missing.menu.game_icon_path = Some(std::path::PathBuf::from("/no/such/icon.png"));
+    let fallback = draw(&fonts, &missing, 1.0, SCREEN).unwrap();
+    assert_eq!(at(&fallback), gem);
 }
 
 #[test]

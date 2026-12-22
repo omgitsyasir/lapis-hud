@@ -37,6 +37,7 @@ fn info() -> SessionInfo {
         playtime: secs(600),
         total_playtime: secs(36_000),
         game_name: Some("A Game".into()),
+        game_icon_path: None,
         attributes: None,
     }
 }
@@ -96,6 +97,19 @@ fn without_a_source_engine_fields_are_unavailable() {
     assert_eq!(menu.in_progress, Fetched::Unavailable);
     assert_eq!(menu.snapshot, SnapshotState::Unavailable);
     assert_eq!(names(menu.recent.iter()), ["a6", "a5", "a4", "a3", "a2"]);
+}
+
+#[test]
+fn the_session_icon_path_reaches_the_menu() {
+    let mut answers = MenuAnswers::new(|_| true);
+    let mut info = info();
+    info.game_icon_path = Some(std::path::PathBuf::from("/icons/game.png"));
+    answers.apply(MenuAnswer::SessionInfo(info));
+    let menu = QuickMenu::build(&live(), &answers, secs(20));
+    assert_eq!(
+        menu.game_icon_path.as_deref(),
+        Some(std::path::Path::new("/icons/game.png"))
+    );
 }
 
 #[test]

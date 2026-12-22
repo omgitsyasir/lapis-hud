@@ -1,18 +1,13 @@
 //! The window procedure, the quick menu's hotkey, and taking the input while the menu is
 //! open.
 //!
-//! Windows lets a program bring its window to the front only in a few cases. One is that it
-//! received the last input event, which a hotkey registered with `RegisterHotKey` is: the
-//! menu opens in answer to it. When the menu closes, the front is given back to the window
-//! that had it only while ours is still the foreground one: if the user has switched
-//! elsewhere, the front stays where they put it.
-//!
-//! Every `WM_HOTKEY` is counted, so two presses between pumps are two toggles; the hotkey is
-//! registered with `MOD_NOREPEAT`, so holding it is one press. Esc, Enter, Space, Up and
-//! Down count only while the menu has the input and only on a new press (`lParam` bit 30
-//! clear): key auto-repeat is ignored, so a key already held when the menu opens does nothing
-//! until it is pressed again. They and switching away are flags: more of one before a pump
-//! mean the same as one.
+//! The HUD window is never activated: opening the menu must not take the foreground from the
+//! game (a fullscreen game minimizes when it loses focus). While the menu is open it removes
+//! `WS_EX_TRANSPARENT` so it receives and swallows clicks, answers `MA_NOACTIVATE` so clicks
+//! still do not activate it, and registers Esc, Enter, Space, Up and Down as temporary
+//! hotkeys (`RegisterHotKey` with `MOD_NOREPEAT`), so those keys come to the menu and never
+//! reach the game. The hotkey toggles the menu; switching away (the foreground window changes)
+//! dismisses it. Flags: more of one key before a pump mean the same as one.
 
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
@@ -22,15 +17,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetForegroundWindow, GetWindowLongW, IsWindow, PostMessageW,
-    SetForegroundWindow, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT,
-    MA_ACTIVATE, MA_NOACTIVATE, SC_CLOSE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_ENDSESSION, WM_HOTKEY, WM_KEYDOWN,
-    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_QUERYENDSESSION, WM_SYSCOMMAND,
+    DefWindowProcW, GetForegroundWindow, GetWindowLongW, LoadCursorW, SetCursor, SetWindowLongW,
+    SetWindowPos, GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW, MA_NOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE,
+    WM_ENDSESSION, WM_HOTKEY, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_QUERYENDSESSION, WM_SETCURSOR,
 };
 
-use super::{failure, Window, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT};
-use crate::present::windows::keys::repeated;
+use super::{failure, Window, WS_EX_TRANSPARENT};
 
 /// The id of the one hotkey, in `WM_HOTKEY`'s `wparam`.
 pub(in crate::present::windows) const HOTKEY_ID: i32 = 1;
@@ -38,19 +31,25 @@ pub(in crate::present::windows) const HOTKEY_ID: i32 = 1;
 /// What the window procedure saw, for the next pump. The session's end stays set.
 static PENDING: AtomicU8 = AtomicU8::new(0);
 const SESSION_END: u8 = 1;
-/// Set with [`DISMISS`] when Alt+F4 (or any close) reaches the HUD while its quick menu is
-/// open: the close belongs to the game under it and is sent there when the menu lets go.
-const FORWARD_CLOSE: u8 = 2;
-const DISMISS: u8 = 4;
-const ACTIVATE: u8 = 8;
-const PREVIOUS: u8 = 16;
-const NEXT: u8 = 32;
-/// Kept by [`pending`] for the one who handles them (`Window::release` for the close).
-const KEPT: u8 = SESSION_END | FORWARD_CLOSE;
+const DISMISS: u8 = 2;
+const ACTIVATE: u8 = 4;
+const PREVIOUS: u8 = 8;
+const NEXT: u8 = 16;
+/// Kept by [`pending`] until the one who handles it.
+const KEPT: u8 = SESSION_END;
 /// Hotkey presses since the last pump, one toggle each.
 static TOGGLES: AtomicU32 = AtomicU32::new(0);
 /// Set only while the quick menu has the input.
 static INTERACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The keys the menu takes as temporary hotkeys while it is open: `(id, virtual key, flag)`.
+const MENU_KEYS: [(i32, u16, u8); 5] = [
+    (2, VK_ESCAPE, DISMISS),
+    (3, VK_RETURN, ACTIVATE),
+    (4, VK_SPACE, ACTIVATE),
+    (5, VK_UP, PREVIOUS),
+    (6, VK_DOWN, NEXT),
+];
 
 /// What the window was told since the last pump.
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,43 +65,45 @@ pub(in crate::present::windows) struct Pumped {
     pub(in crate::present::windows) next: bool,
 }
 
-/// Takes what the procedure saw since the last call. The session's end stays set.
-pub(super) fn pending() -> Pumped {
+/// Takes what the procedure saw since the last call. The session's end stays set. While the
+/// menu is open, a change of the foreground window (the user switched away) dismisses it.
+pub(super) fn pending(previous: HWND) -> Pumped {
     let bits = PENDING.fetch_and(KEPT, Ordering::SeqCst);
-    Pumped {
+    let mut pumped = Pumped {
         session_ending: bits & SESSION_END != 0,
         toggles: TOGGLES.swap(0, Ordering::SeqCst),
         dismiss: bits & DISMISS != 0,
         activate: bits & ACTIVATE != 0,
         previous: bits & PREVIOUS != 0,
         next: bits & NEXT != 0,
+    };
+    let interactive = INTERACTIVE.load(Ordering::SeqCst);
+    // The full-screen menu is interactive: keep the plain arrow, even if the game left a busy
+    // cursor behind and the non-active window never gets the cursor messages to change it.
+    if interactive {
+        // SAFETY: both calls take no borrowed state; they set a shared system cursor.
+        unsafe {
+            SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
+        }
     }
+    // SAFETY: takes no arguments; compares window handles only.
+    let switched =
+        !previous.is_null() && interactive && unsafe { GetForegroundWindow() } != previous;
+    pumped.dismiss |= switched;
+    pumped
 }
 
 /// The flag a menu key sets, if it is one.
-fn menu_key(wparam: WPARAM) -> Option<u8> {
-    let key = u16::try_from(wparam).ok()?;
-    match key {
-        VK_ESCAPE => Some(DISMISS),
-        VK_RETURN | VK_SPACE => Some(ACTIVATE),
-        VK_UP => Some(PREVIOUS),
-        VK_DOWN => Some(NEXT),
-        _ => None,
-    }
+fn menu_hotkey(id: WPARAM) -> Option<u8> {
+    let id = i32::try_from(id).ok()?;
+    MENU_KEYS
+        .iter()
+        .find(|(key_id, ..)| *key_id == id)
+        .map(|(_, _, bit)| *bit)
 }
 
 fn note(bit: u8) {
     PENDING.fetch_or(bit, Ordering::SeqCst);
-}
-
-/// Whether the close command was sent (Alt+F4 is `SC_CLOSE`, with the low four bits free).
-fn is_close(wparam: WPARAM) -> bool {
-    (wparam & 0xFFF0) == SC_CLOSE as WPARAM
-}
-
-/// Takes the pending forward-the-close request, if any.
-fn take_forward_close() -> bool {
-    PENDING.fetch_and(!FORWARD_CLOSE, Ordering::SeqCst) & FORWARD_CLOSE != 0
 }
 
 /// Counts a hotkey press. Wraps rather than panics, which no one can press that often.
@@ -118,37 +119,33 @@ pub(super) unsafe extern "system" fn procedure(
 ) -> LRESULT {
     let interactive = INTERACTIVE.load(Ordering::SeqCst);
     match message {
-        WM_MOUSEACTIVATE if interactive => MA_ACTIVATE as LRESULT,
+        // Never activate on a click: the game keeps the foreground and never minimizes.
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        // Over the interactive menu always show the plain arrow, even when the game had set a
+        // busy cursor before the menu opened. The window is not active, so set it explicitly.
+        WM_SETCURSOR if interactive && (lparam & 0xFFFF) as u32 == HTCLIENT => {
+            // SAFETY: both calls take no borrowed state and return or set a shared system cursor.
+            unsafe {
+                SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
+            }
+            1
+        }
         WM_NCHITTEST if interactive => HTCLIENT as LRESULT,
         WM_NCHITTEST => HTTRANSPARENT as LRESULT,
         WM_HOTKEY if wparam == HOTKEY_ID as WPARAM => {
             note_hotkey();
             0
         }
-        WM_KEYDOWN if interactive && !repeated(lparam) && menu_key(wparam).is_some() => {
-            if let Some(bit) = menu_key(wparam) {
-                note(bit);
-            }
-            0
-        }
-        // Alt+F4 while the menu holds the input: the HUD window must never be destroyed or
-        // swallow the close. The menu dismisses and the game gets the same close command
-        // when the input goes back to it (`Window::release`).
-        WM_SYSCOMMAND if is_close(wparam) => {
+        WM_HOTKEY => {
             if interactive {
-                note(DISMISS);
-                note(FORWARD_CLOSE);
+                if let Some(bit) = menu_hotkey(wparam) {
+                    note(bit);
+                }
             }
             0
         }
-        WM_CLOSE => {
-            if interactive {
-                note(DISMISS);
-                note(FORWARD_CLOSE);
-            }
-            0
-        }
+        // The HUD window is never closed by a window message: the run or a signal ends it.
+        WM_CLOSE => 0,
         WM_QUERYENDSESSION => 1,
         WM_ENDSESSION => {
             if wparam != 0 {
@@ -157,18 +154,15 @@ pub(super) unsafe extern "system" fn procedure(
             0
         }
         _ => {
-            // The user switched to another window while the menu was open.
-            if message == WM_ACTIVATE && interactive && (wparam & 0xffff) as u32 == WA_INACTIVE {
-                note(DISMISS);
-            }
             // SAFETY: these are the arguments Windows gave this procedure.
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
     }
 }
 
-/// The styles that make the window click-through and never active.
-const PASSIVE: u32 = WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+/// The style that makes the window click-through. It also carries `WS_EX_NOACTIVATE` all the
+/// time, so it is never activated.
+const PASSIVE: u32 = WS_EX_TRANSPARENT;
 
 impl Window {
     /// Registers the quick-menu hotkey for this window: `modifiers` are `MOD_*` flags and
@@ -199,49 +193,70 @@ impl Window {
         }
     }
 
-    /// Makes the window take clicks and keys, and brings it to the front.
-    pub(in crate::present::windows) fn capture(&mut self) -> Result<(), String> {
-        // SAFETY: takes no arguments. The window it names is only kept, to be checked
-        // with IsWindow before it is used.
-        self.previous = unsafe { GetForegroundWindow() };
-        INTERACTIVE.store(true, Ordering::SeqCst);
-        self.set_styles(false);
-        // SAFETY: the handle is this window's, alive until drop. The call may be refused,
-        // which is handled below.
-        let brought = unsafe { SetForegroundWindow(self.handle) };
-        if brought == 0 {
-            self.release();
-            return Err("Windows refused to bring the quick menu forward".into());
+    /// Registers the menu keys for this window while the quick menu is open, so they come to
+    /// the menu and not to the game, without the window ever taking the focus.
+    fn register_menu_keys(&mut self) -> Result<(), String> {
+        for (index, (id, key, _)) in MENU_KEYS.iter().enumerate() {
+            // SAFETY: the handle is this window's, alive until drop, and the hotkeys are
+            // registered on this thread, the window's own.
+            let registered =
+                unsafe { RegisterHotKey(self.handle, *id, MOD_NOREPEAT, u32::from(*key)) };
+            if registered == 0 {
+                let error = failure("can't capture the quick-menu keys");
+                for (done, ..) in &MENU_KEYS[..index] {
+                    // SAFETY: these were registered just above for this window.
+                    unsafe {
+                        UnregisterHotKey(self.handle, *done);
+                    }
+                }
+                return Err(error);
+            }
         }
         Ok(())
     }
 
-    /// Makes the window click-through and non-activating again and, if it is still in
-    /// front, gives the front back to the window that had it. An Alt+F4 the menu took is
-    /// handed to that window as the same close command. Does nothing twice.
-    pub(in crate::present::windows) fn release(&mut self) {
-        let was = INTERACTIVE.swap(false, Ordering::SeqCst);
-        let previous = std::mem::replace(&mut self.previous, null_mut());
-        let forward = take_forward_close();
-        if !was {
-            return;
-        }
-        self.set_styles(true);
-        // SAFETY: `previous` may have been closed meanwhile, so it is checked with
-        // IsWindow first, and the calls fail harmlessly if it is refused or the window goes
-        // in between. Nothing is given back if the user has moved on to another window.
-        unsafe {
-            let alive = !previous.is_null() && IsWindow(previous) != 0;
-            if alive && forward {
-                PostMessageW(previous, WM_SYSCOMMAND, SC_CLOSE as WPARAM, 0);
-            }
-            if alive && (forward || GetForegroundWindow() == self.handle) {
-                SetForegroundWindow(previous);
+    fn unregister_menu_keys(&mut self) {
+        for (id, ..) in MENU_KEYS {
+            // SAFETY: the keys are unregistered for this window on this thread; one that was
+            // not registered fails harmlessly.
+            unsafe {
+                UnregisterHotKey(self.handle, id);
             }
         }
     }
 
-    /// Adds (`passive`) or removes the click-through, non-activating styles.
+    /// Makes the window take clicks and the menu keys without activating it or moving the
+    /// focus: the game stays in front and keeps running.
+    pub(in crate::present::windows) fn capture(&mut self) -> Result<(), String> {
+        // SAFETY: takes no arguments. Only kept to notice when the user switches away.
+        self.previous = unsafe { GetForegroundWindow() };
+        INTERACTIVE.store(true, Ordering::SeqCst);
+        self.set_styles(false);
+        if let Err(error) = self.register_menu_keys() {
+            self.release();
+            return Err(error);
+        }
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: the handle is this window's, alive until drop.
+        unsafe {
+            SetWindowPos(self.handle, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        }
+        Ok(())
+    }
+
+    /// Makes the window click-through and stops taking the menu keys again. The foreground
+    /// window was never changed. Does nothing twice.
+    pub(in crate::present::windows) fn release(&mut self) {
+        let was = INTERACTIVE.swap(false, Ordering::SeqCst);
+        self.previous = null_mut();
+        if !was {
+            return;
+        }
+        self.unregister_menu_keys();
+        self.set_styles(true);
+    }
+
+    /// Adds (`passive`) or removes the click-through style; `WS_EX_NOACTIVATE` stays on.
     fn set_styles(&mut self, passive: bool) {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE;
         // SAFETY: the handle is this window's, alive until drop. GWL_EXSTYLE is 32 bits
@@ -270,41 +285,31 @@ mod tests {
         note_hotkey();
         note_hotkey();
         note(SESSION_END);
-        let first = pending();
+        let first = pending(null_mut());
         assert_eq!(first.toggles, 2);
         assert!(first.session_ending);
-        let second = pending();
+        let second = pending(null_mut());
         assert_eq!(second.toggles, 0);
         assert!(second.session_ending);
         assert!(!second.dismiss && !second.activate);
         assert!(!second.previous && !second.next);
-        // A close the quick menu took stays pending until the input goes back.
-        note(FORWARD_CLOSE);
         note(DISMISS);
-        let third = pending();
-        assert!(third.dismiss && !third.activate);
-        assert!(take_forward_close());
-        assert!(!take_forward_close());
+        note(ACTIVATE);
+        let third = pending(null_mut());
+        assert!(third.dismiss && third.activate);
+        // The foreground is only watched while the menu is open.
+        assert!(!pending(std::ptr::dangling_mut()).dismiss);
     }
 
     #[test]
     fn the_menu_keys_are_told_apart() {
-        let key = |vk: u16| menu_key(WPARAM::from(vk));
-        assert_eq!(key(VK_ESCAPE), Some(DISMISS));
-        assert_eq!(
-            (key(VK_RETURN), key(VK_SPACE)),
-            (Some(ACTIVATE), Some(ACTIVATE))
-        );
-        assert_eq!((key(VK_UP), key(VK_DOWN)), (Some(PREVIOUS), Some(NEXT)));
-        assert_eq!(key(0x41), None);
-    }
-
-    #[test]
-    fn the_close_command_is_recognised() {
-        let close = SC_CLOSE as WPARAM;
-        assert!(is_close(close));
-        assert!(is_close(close | 0x0f));
-        assert!(!is_close(0xF020));
-        assert!(!is_close(0));
+        let key = |id: i32| menu_hotkey(WPARAM::try_from(id).unwrap());
+        assert_eq!(key(MENU_KEYS[0].0), Some(DISMISS));
+        assert_eq!(key(MENU_KEYS[1].0), Some(ACTIVATE));
+        assert_eq!(key(MENU_KEYS[2].0), Some(ACTIVATE));
+        assert_eq!(key(MENU_KEYS[3].0), Some(PREVIOUS));
+        assert_eq!(key(MENU_KEYS[4].0), Some(NEXT));
+        assert_eq!(key(HOTKEY_ID), None);
+        assert_eq!(key(99), None);
     }
 }

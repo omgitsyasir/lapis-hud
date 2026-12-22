@@ -57,7 +57,7 @@ fn the_arrival_fixture_is_read_member_by_member() {
     let steps = steps(&fixture);
     let flags = arrivals(&fixture);
     assert_eq!(flags, [false, false, true, true, false, false]);
-    assert_eq!(steps[1].1.pointer("/result/protocolMinor"), Some(&3.into()));
+    assert_eq!(steps[1].1.pointer("/result/protocolMinor"), Some(&4.into()));
 
     let told: Vec<SyncUpdate> = flags
         .iter()

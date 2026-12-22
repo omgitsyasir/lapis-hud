@@ -14,6 +14,7 @@ fn view(private: Option<PrivateSwitch>, focus: MenuItem) -> MenuView {
         menu: QuickMenu {
             id: Some("game-1".into()),
             title: Some("Test Game".into()),
+            game_icon_path: None,
             platform: None,
             session_playtime: Some(std::time::Duration::from_secs(60)),
             total_playtime: Fetched::Unavailable,

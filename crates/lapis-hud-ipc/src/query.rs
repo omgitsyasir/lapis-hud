@@ -2,6 +2,7 @@
 //! `takeSnapshot`, IPC 1.3 `setRunAttribute`) and what comes back, in the HUD's own types.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use lapis_ipc_types::{
@@ -21,6 +22,8 @@ pub struct SessionInfo {
     /// Every device's total, this session included.
     pub total_playtime: Duration,
     pub game_name: Option<String>,
+    /// The game's cached icon image on this machine, when the engine sent one.
+    pub game_icon_path: Option<PathBuf>,
     /// The run's attributes (IPC 1.3); `None` when the member is absent or `null` (an engine
     /// below 1.3). A malformed one makes the whole answer unexpected.
     pub attributes: Option<RunAttributes>,
@@ -131,6 +134,7 @@ impl SessionInfo {
             playtime: Duration::from_secs(result.playtime_seconds),
             total_playtime: Duration::from_secs(result.total_playtime_seconds),
             game_name: filled(result.game_name),
+            game_icon_path: filled(result.game_icon_path).map(PathBuf::from),
             attributes: result.attributes.map(RunAttributes::from_map),
         }
     }

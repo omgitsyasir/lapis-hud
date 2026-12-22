@@ -49,6 +49,7 @@ fn nothing_is_asked_while_waiting_unless_stuck() {
         playtime: secs(0),
         total_playtime: secs(0),
         game_name: None,
+        game_icon_path: None,
         attributes: None,
     };
     refresh.answered(&MenuAnswer::SessionInfo(info));

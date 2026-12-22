@@ -1,8 +1,9 @@
 //! The only `unsafe` in the workspace: the Win32 calls behind the HUD's window.
 //!
-//! Nothing calls `SetFocus` or `SetActiveWindow`. `SetForegroundWindow` is called only by
-//! `input.rs`, when the user opens the quick menu with its hotkey and, when it closes, to
-//! give the front back if the menu is still in front. Otherwise the window is only ever shown without being activated.
+//! Nothing calls `SetFocus`, `SetActiveWindow` or `SetForegroundWindow`: the window never
+//! becomes active, so the game keeps focus and never minimizes when the quick menu opens.
+//! While the menu is open its keys are registered as temporary hotkeys and its clicks are
+//! swallowed without activating the window.
 
 mod input;
 mod monitor;
@@ -21,10 +22,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, PeekMessageW, RegisterClassW, SetWindowPos,
-    ShowWindow, UpdateLayeredWindow, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, LoadCursorW, PeekMessageW, RegisterClassW,
+    SetWindowPos, ShowWindow, UpdateLayeredWindow, HWND_TOPMOST, IDC_ARROW, MSG, PM_REMOVE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 pub(super) use monitor::{animations_enabled, set_dpi_aware, surroundings};
@@ -32,7 +33,8 @@ pub(super) use monitor::{animations_enabled, set_dpi_aware, surroundings};
 /// The HUD's window. It stays on the thread that made it, as its messages must.
 pub(super) struct Window {
     handle: HWND,
-    /// The window that was in front when the quick menu took the input.
+    /// The window that was in front when the quick menu opened (the game). It is only watched
+    /// to close the menu when the user switches away; focus is never moved.
     previous: HWND,
     hotkey: bool,
     /// Keeps the type from moving to another thread.
@@ -51,7 +53,9 @@ impl Window {
             cbWndExtra: 0,
             hInstance: instance,
             hIcon: null_mut(),
-            hCursor: null_mut(),
+            // An explicit arrow: with a null class cursor the game's busy cursor could stick
+            // over the menu while it is interactive.
+            hCursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
             hbrBackground: null_mut(),
             lpszMenuName: null(),
             lpszClassName: name,
@@ -110,7 +114,7 @@ impl Window {
                 DispatchMessageW(&message);
             }
         }
-        input::pending()
+        input::pending(self.previous)
     }
 
     /// Gives the window these premultiplied BGRA pixels, this size, at this place.
